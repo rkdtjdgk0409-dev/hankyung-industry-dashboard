@@ -1,24 +1,25 @@
-한국경제 실제 화면 기준 정확도 수정본
+코스피 탭 전환 TimeoutException 수정본
+
+오류 원인
+- 한국경제 페이지 최초 화면은 이미 코스피가 선택됨
+- 기존 코드가 코스피를 다시 클릭함
+- 같은 표라 내용이 바뀌지 않음
+- WebDriverWait가 15초 뒤 TimeoutException 발생
 
 수정 내용
-- 숨겨진 HTML 표 추정 방식 제거
-- 코스피 탭을 실제 클릭하고 현재 보이는 업종 표 수집
-- 코스닥 탭을 실제 클릭하고 현재 보이는 업종 표 수집
-- 업종명/등락률 열 제목을 기준으로 정확히 읽기
-- 업종 상세는 6자리 종목코드를 기준으로 기업 카드별 수집
-- 공통 상위 영역의 동일 퍼센트 반복 사용 방지
-- 구성 기업 전체를 누락 없이 차트와 표에 표시
-- 8개 이상 기업의 80% 이상이 같은 값이면 오류 처리
+- 현재 선택 시장을 브라우저에 기록
+- 첫 코스피 수집에서는 탭 재클릭 생략
+- 코스닥 등 실제 시장 변경 때만 표 변경 대기
+- aria-selected/class/data-state 선택 상태도 함께 확인
+- 일반 클릭 실패 시 JavaScript 클릭 재시도
 
 적용 방법
-1. GitHub hankyung-industry-dashboard 저장소
+1. GitHub hankyung-industry-dashboard 저장소로 이동
 2. Code → Add file → Upload files
-3. update.py와 index.html 업로드
+3. 새 update.py 업로드
 4. Commit changes
 5. Actions → 한경 업종등락 자동 갱신
 6. Run workflow로 새 실행
-7. build와 deploy 모두 초록색 확인
-8. GitHub Pages에서 Ctrl+F5
-9. 노션 새로고침
+7. build와 deploy 성공 확인
 
-requirements.txt와 update.yml은 교체할 필요가 없습니다.
+index.html, requirements.txt, update.yml은 교체하지 않아도 됩니다.

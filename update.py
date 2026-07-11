@@ -138,23 +138,56 @@ def build_driver() -> webdriver.Chrome:
     return webdriver.Chrome(options=options)
 
 
+def set_known_market(
+    driver: webdriver.Chrome,
+    market: str,
+) -> None:
+    """
+    한국경제 업종등락 페이지는 최초 진입 시 코스피가 기본값입니다.
+    Selenium이 선택 상태를 확실히 추적할 수 있도록 브라우저 안에
+    현재 시장을 별도로 기록합니다.
+    """
+    driver.execute_script(
+        "window.__hankyungDashboardMarket = arguments[0];",
+        market,
+    )
+
+
+def get_known_market(
+    driver: webdriver.Chrome,
+) -> str:
+    try:
+        value = driver.execute_script(
+            "return window.__hankyungDashboardMarket || '';"
+        )
+        return clean_text(value)
+    except Exception:
+        return ""
+
+
 def wait_for_main_page(driver: webdriver.Chrome) -> None:
     def loaded(browser: webdriver.Chrome) -> bool:
         try:
-            text = browser.find_element(By.TAG_NAME, "body").text
+            page_text = browser.find_element(
+                By.TAG_NAME,
+                "body",
+            ).text
         except Exception:
             return False
 
         return (
-            "업종등락" in text
-            and "업종명" in text
-            and "등락률" in text
-            and "코스피" in text
-            and "코스닥" in text
+            "업종등락" in page_text
+            and "업종명" in page_text
+            and "등락률" in page_text
+            and "코스피" in page_text
+            and "코스닥" in page_text
         )
 
     WebDriverWait(driver, 60).until(loaded)
     time.sleep(5)
+
+    # 한국경제 업종등락의 최초 표시 시장은 코스피입니다.
+    set_known_market(driver, "코스피")
 
 
 def body_text(driver: webdriver.Chrome) -> str:
@@ -355,10 +388,93 @@ def market_tab_candidates(
     return candidates
 
 
+def market_tab_selected(
+    driver: webdriver.Chrome,
+    market: str,
+) -> bool:
+    """
+    aria-selected, data-state, class 등 일반적인 탭 선택 표시를 확인합니다.
+    사이트가 속성을 제공하지 않는 경우에는 False를 반환합니다.
+    """
+    for _, element in market_tab_candidates(driver, market)[:5]:
+        try:
+            values = [
+                element.get_attribute("aria-selected") or "",
+                element.get_attribute("aria-current") or "",
+                element.get_attribute("data-state") or "",
+                element.get_attribute("class") or "",
+            ]
+
+            try:
+                parent = element.find_element(
+                    By.XPATH,
+                    "./parent::*",
+                )
+                values.append(
+                    parent.get_attribute("class") or ""
+                )
+                values.append(
+                    parent.get_attribute("data-state") or ""
+                )
+            except Exception:
+                pass
+
+            joined = " ".join(values).lower()
+
+            if (
+                "true" in joined
+                or "active" in joined
+                or "selected" in joined
+                or "current" in joined
+                or re.search(r"(^|\s)on($|\s)", joined)
+            ):
+                return True
+
+        except StaleElementReferenceException:
+            continue
+
+    return False
+
+
 def activate_market(
     driver: webdriver.Chrome,
     market: str,
 ) -> None:
+    """
+    요청한 시장 탭으로 전환합니다.
+
+    기존 오류:
+    - 첫 화면에서 코스피가 이미 선택됨
+    - 코스피를 다시 클릭
+    - 표 내용이 바뀌지 않음
+    - 15초 뒤 TimeoutException 발생
+
+    수정:
+    - 현재 시장을 기억하고 같은 시장이면 클릭하지 않음
+    - 실제 시장 변경 시에만 표 시그니처 변경을 기다림
+    """
+    known_market = get_known_market(driver)
+
+    if (
+        known_market == market
+        and visible_industry_tables(driver)
+    ):
+        print(
+            f"{market} 탭은 이미 선택되어 있어 "
+            "재클릭하지 않습니다."
+        )
+        return
+
+    if (
+        market_tab_selected(driver, market)
+        and visible_industry_tables(driver)
+    ):
+        set_known_market(driver, market)
+        print(
+            f"{market} 탭의 선택 상태를 화면에서 확인했습니다."
+        )
+        return
+
     before = industry_table_signature(driver)
     candidates = market_tab_candidates(driver, market)
 
@@ -367,15 +483,10 @@ def activate_market(
             f"{market} 탭을 화면에서 찾지 못했습니다."
         )
 
-    last_error = ""
+    errors: list[str] = []
 
-    for _, target in candidates[:5]:
+    for _, target in candidates[:6]:
         try:
-            classes_before = element_classes(target).lower()
-            aria_selected = (
-                target.get_attribute("aria-selected") or ""
-            ).lower()
-
             click_element(driver, target)
 
             def switched(browser: webdriver.Chrome) -> bool:
@@ -384,25 +495,64 @@ def activate_market(
                 if not current:
                     return False
 
-                # 이미 선택된 탭이면 표가 바뀌지 않아도 성공입니다.
-                if (
-                    aria_selected == "true"
-                    or "active" in classes_before
-                    or "selected" in classes_before
-                ):
+                if current != before:
                     return True
 
-                return current != before
+                return market_tab_selected(
+                    browser,
+                    market,
+                )
 
-            WebDriverWait(driver, 15).until(switched)
+            WebDriverWait(driver, 18).until(switched)
             time.sleep(2)
+
+            set_known_market(driver, market)
+            print(f"{market} 탭 전환 완료")
             return
 
         except Exception as exc:
-            last_error = f"{type(exc).__name__}: {exc}"
+            errors.append(
+                f"{type(exc).__name__}: {exc}"
+            )
+
+    # 일반 클릭이 막힌 경우, 정확한 텍스트 요소를 JS로 직접 클릭합니다.
+    try:
+        exact_elements = visible_elements(
+            driver,
+            By.XPATH,
+            f"//*[normalize-space(text())='{market}']",
+        )
+
+        for element in exact_elements:
+            driver.execute_script(
+                "arguments[0].click();",
+                element,
+            )
+            time.sleep(3)
+
+            current = industry_table_signature(driver)
+
+            if (
+                current
+                and (
+                    current != before
+                    or market_tab_selected(driver, market)
+                )
+            ):
+                set_known_market(driver, market)
+                print(
+                    f"{market} 탭을 JavaScript 클릭으로 전환했습니다."
+                )
+                return
+
+    except Exception as exc:
+        errors.append(
+            f"JS 클릭 {type(exc).__name__}: {exc}"
+        )
 
     raise RuntimeError(
-        f"{market} 탭 전환 실패: {last_error}"
+        f"{market} 탭 전환 실패: "
+        + " | ".join(errors[-3:])
     )
 
 
@@ -1011,6 +1161,12 @@ def build_payload() -> dict[str, Any]:
     try:
         driver.get(HANKYUNG_URL)
         wait_for_main_page(driver)
+
+        print(
+            "초기 화면 시장:",
+            get_known_market(driver),
+        )
+
         market_date = extract_market_date(driver)
 
         all_rows: list[dict[str, Any]] = []
