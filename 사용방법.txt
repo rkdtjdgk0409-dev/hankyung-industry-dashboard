@@ -1,0 +1,20 @@
+한국경제 업종등락 동적 페이지 수정파일
+
+오류 원인
+- 원본 업종 표가 자바스크립트로 표시됨
+- requests로 받은 최초 HTML에는 실제 업종 표가 없어 기존 코드가 실패함
+
+교체할 파일
+- update.py
+- requirements.txt
+
+적용 순서
+1. GitHub 저장소 Code 화면으로 이동
+2. Add file → Upload files
+3. update.py와 requirements.txt 업로드
+4. Commit changes
+5. Actions → 한경 업종등락 자동 갱신
+6. Run workflow로 새 작업 실행
+7. build와 deploy가 모두 초록색인지 확인
+
+update.yml, index.html, data.json은 교체하지 않아도 됩니다.
