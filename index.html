@@ -33,8 +33,16 @@
       margin: 0;
       min-height: 0;
       background:
-        radial-gradient(circle at top left, rgba(37, 99, 235, 0.07), transparent 28%),
-        radial-gradient(circle at top right, rgba(239, 68, 68, 0.07), transparent 28%),
+        radial-gradient(
+          circle at top left,
+          rgba(37, 99, 235, 0.07),
+          transparent 28%
+        ),
+        radial-gradient(
+          circle at top right,
+          rgba(239, 68, 68, 0.07),
+          transparent 28%
+        ),
         var(--bg);
       color: var(--text);
       font-family:
@@ -49,6 +57,10 @@
       overflow-x: hidden;
     }
 
+    button {
+      font: inherit;
+    }
+
     .wrap {
       width: min(1180px, calc(100% - 18px));
       margin: 10px auto;
@@ -60,7 +72,11 @@
       padding: 18px 20px;
       border: 1px solid var(--line);
       border-radius: 22px;
-      background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+      background: linear-gradient(
+        135deg,
+        #ffffff 0%,
+        #f8fbff 100%
+      );
       box-shadow: var(--shadow);
       margin-bottom: 10px;
     }
@@ -102,56 +118,25 @@
       line-height: 1.5;
     }
 
+    .click-guide {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 6px 9px;
+      border-radius: 999px;
+      background: #eef4ff;
+      color: #315aa8;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
     .time-box {
       flex: 0 0 auto;
       text-align: right;
       color: var(--muted);
       font-size: 11px;
       line-height: 1.6;
-    }
-
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 9px;
-      margin-bottom: 10px;
-    }
-
-    .summary-card {
-      min-height: 88px;
-      padding: 14px 15px;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: var(--card);
-      box-shadow: var(--shadow);
-    }
-
-    .summary-label {
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 650;
-      margin-bottom: 7px;
-    }
-
-    .summary-value {
-      font-size: 24px;
-      font-weight: 850;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .summary-value.up {
-      color: var(--up);
-    }
-
-    .summary-value.down {
-      color: var(--down);
-    }
-
-    .summary-note {
-      margin-top: 7px;
-      color: var(--muted);
-      font-size: 10px;
     }
 
     .rank-grid {
@@ -204,6 +189,7 @@
     }
 
     .rank-item {
+      width: 100%;
       display: grid;
       grid-template-columns: 30px minmax(0, 1fr) auto;
       align-items: center;
@@ -212,6 +198,22 @@
       padding: 8px 10px;
       border-radius: 14px;
       border: 1px solid transparent;
+      text-align: left;
+      cursor: pointer;
+      transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease,
+        border-color 0.15s ease;
+    }
+
+    .rank-item:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+    }
+
+    .rank-item:focus-visible {
+      outline: 3px solid rgba(37, 99, 235, 0.22);
+      outline-offset: 2px;
     }
 
     .rank-item.up {
@@ -219,9 +221,17 @@
       border-color: rgba(239, 68, 68, 0.08);
     }
 
+    .rank-item.up:hover {
+      border-color: rgba(239, 68, 68, 0.28);
+    }
+
     .rank-item.down {
       background: linear-gradient(90deg, var(--down-soft), #fff);
       border-color: rgba(37, 99, 235, 0.08);
+    }
+
+    .rank-item.down:hover {
+      border-color: rgba(37, 99, 235, 0.28);
     }
 
     .badge {
@@ -237,11 +247,19 @@
     }
 
     .badge.up {
-      background: linear-gradient(135deg, var(--up), var(--up-dark));
+      background: linear-gradient(
+        135deg,
+        var(--up),
+        var(--up-dark)
+      );
     }
 
     .badge.down {
-      background: linear-gradient(135deg, var(--down), var(--down-dark));
+      background: linear-gradient(
+        135deg,
+        var(--down),
+        var(--down-dark)
+      );
     }
 
     .industry-name {
@@ -323,19 +341,287 @@
       height: 390px;
     }
 
-    .error {
-      padding: 22px;
-      color: #991b1b;
-      text-align: center;
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(5px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(1050px, 100%);
+      max-height: calc(100vh - 28px);
+      overflow: auto;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      border-radius: 22px;
+      background: #f8fafc;
+      box-shadow: 0 30px 80px rgba(15, 23, 42, 0.3);
+    }
+
+    .modal-header {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 17px 18px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+    }
+
+    .modal-title {
+      margin: 0 0 5px;
+      font-size: 21px;
+      line-height: 1.2;
+    }
+
+    .modal-sub {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .pill {
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: #eef2f7;
+      color: #475569;
+      font-weight: 700;
+    }
+
+    .pill.up {
+      background: var(--up-soft);
+      color: var(--up-dark);
+    }
+
+    .pill.down {
+      background: var(--down-soft);
+      color: var(--down-dark);
+    }
+
+    .close-button {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #ffffff;
+      color: #475569;
+      cursor: pointer;
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .close-button:hover {
+      background: #f1f5f9;
+    }
+
+    .modal-body {
+      padding: 14px;
+    }
+
+    .company-rank-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .mini-card,
+    .detail-chart-card,
+    .table-card {
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: #ffffff;
+      box-shadow: 0 7px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    .mini-card {
+      padding: 12px;
+    }
+
+    .mini-title {
+      margin: 0 0 9px;
       font-size: 13px;
+      font-weight: 800;
+    }
+
+    .company-mini-list {
+      display: grid;
+      gap: 6px;
+    }
+
+    .company-mini-row {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 7px 8px;
+      border-radius: 11px;
+      background: #f8fafc;
+    }
+
+    .company-mini-rank {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .company-mini-rank.up {
+      background: var(--up);
+    }
+
+    .company-mini-rank.down {
+      background: var(--down);
+    }
+
+    .company-mini-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .company-mini-rate {
+      font-size: 11px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .company-mini-rate.up {
+      color: var(--up);
+    }
+
+    .company-mini-rate.down {
+      color: var(--down);
+    }
+
+    .detail-chart-card {
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .detail-chart-title {
+      margin: 0 0 5px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    #companyChart {
+      width: 100%;
+      height: 480px;
+    }
+
+    .table-card {
+      overflow: hidden;
+    }
+
+    .table-title {
+      padding: 12px 13px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .table-wrap {
+      max-height: 430px;
+      overflow: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+
+    th,
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid #edf1f6;
+      white-space: nowrap;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: #f8fafc;
+      color: var(--muted);
+      text-align: right;
+      font-size: 10px;
+    }
+
+    th:first-child,
+    td:first-child {
+      width: 42px;
+      text-align: center;
+    }
+
+    th:nth-child(2),
+    td:nth-child(2) {
+      text-align: left;
+    }
+
+    td {
+      text-align: right;
+    }
+
+    tbody tr:hover {
+      background: #f8fafc;
+    }
+
+    .table-rate {
+      font-weight: 800;
+    }
+
+    .table-rate.up {
+      color: var(--up);
+    }
+
+    .table-rate.down {
+      color: var(--down);
+    }
+
+    .detail-error {
+      padding: 35px 20px;
+      text-align: center;
+      color: #991b1b;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .source-note {
+      padding: 10px 2px 0;
+      color: var(--muted);
+      font-size: 9px;
+      line-height: 1.5;
     }
 
     @media (max-width: 880px) {
-      .summary-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-
-      .rank-grid {
+      .rank-grid,
+      .company-rank-grid {
         grid-template-columns: 1fr;
       }
 
@@ -349,20 +635,29 @@
     }
 
     @media (max-width: 560px) {
-      .summary-grid {
-        grid-template-columns: 1fr 1fr;
-      }
-
-      .summary-card {
-        min-height: 78px;
-      }
-
-      .summary-value {
-        font-size: 20px;
-      }
-
       #chart {
         height: 460px;
+      }
+
+      #companyChart {
+        height: 560px;
+      }
+
+      .modal-backdrop {
+        padding: 5px;
+      }
+
+      .modal {
+        max-height: calc(100vh - 10px);
+        border-radius: 16px;
+      }
+
+      .modal-header {
+        padding: 13px;
+      }
+
+      .modal-body {
+        padding: 9px;
       }
     }
   </style>
@@ -374,8 +669,13 @@
       <div class="hero-row">
         <div>
           <h1>업종별 등락 대시보드</h1>
+
           <div class="hero-sub">
             강한 업종과 약한 업종을 한눈에 비교하고 시장 주도 흐름을 확인합니다.
+          </div>
+
+          <div class="click-guide">
+            🖱 업종 카드나 막대를 클릭하면 구성 기업 상세를 볼 수 있습니다.
           </div>
         </div>
 
@@ -386,38 +686,13 @@
       </div>
     </section>
 
-    <section class="summary-grid">
-      <article class="summary-card">
-        <div class="summary-label">상승 업종 수</div>
-        <div class="summary-value up" id="upCount">—</div>
-        <div class="summary-note">0% 초과 업종</div>
-      </article>
-
-      <article class="summary-card">
-        <div class="summary-label">하락 업종 수</div>
-        <div class="summary-value down" id="downCount">—</div>
-        <div class="summary-note">0% 미만 업종</div>
-      </article>
-
-      <article class="summary-card">
-        <div class="summary-label">전체 평균 등락률</div>
-        <div class="summary-value" id="averageRate">—</div>
-        <div class="summary-note">전체 업종 단순 평균</div>
-      </article>
-
-      <article class="summary-card">
-        <div class="summary-label">상승·하락 격차</div>
-        <div class="summary-value" id="spreadRate">—</div>
-        <div class="summary-note">최고와 최저 등락률 차이</div>
-      </article>
-    </section>
-
     <section class="rank-grid">
       <article class="rank-card">
         <h2 class="section-title">
           <span class="title-dot up"></span>
           강한 업종 TOP 5
         </h2>
+
         <div class="rank-list" id="strongestList"></div>
       </article>
 
@@ -426,6 +701,7 @@
           <span class="title-dot down"></span>
           약한 업종 WORST 5
         </h2>
+
         <div class="rank-list" id="weakestList"></div>
       </article>
     </section>
@@ -444,57 +720,150 @@
     </section>
   </main>
 
+  <div
+    class="modal-backdrop"
+    id="detailBackdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="detailTitle"
+  >
+    <section class="modal">
+      <header class="modal-header">
+        <div>
+          <h2 class="modal-title" id="detailTitle">업종 상세</h2>
+          <div class="modal-sub" id="detailSub"></div>
+        </div>
+
+        <button
+          class="close-button"
+          id="closeDetail"
+          type="button"
+          aria-label="상세 창 닫기"
+        >
+          ×
+        </button>
+      </header>
+
+      <div class="modal-body" id="detailBody"></div>
+    </section>
+  </div>
+
   <script>
+    const state = {
+      data: null,
+      rowsByKey: new Map()
+    };
+
     const numberFormat = new Intl.NumberFormat("ko-KR", {
-      minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
 
+    const priceFormat = new Intl.NumberFormat("ko-KR", {
+      maximumFractionDigits: 0
+    });
+
+    function normalizeName(value) {
+      return String(value ?? "")
+        .replace(/[^0-9A-Za-z가-힣]/g, "")
+        .toLowerCase();
+    }
+
+    function makeKey(row) {
+      return `${row.market}::${row.industry}`;
+    }
+
     function formatRate(value) {
-      const sign = value > 0 ? "+" : "";
-      return `${sign}${numberFormat.format(value)}%`;
+      const number = Number(value);
+
+      if (!Number.isFinite(number)) {
+        return "—";
+      }
+
+      const sign = number > 0 ? "+" : "";
+      return `${sign}${numberFormat.format(number)}%`;
+    }
+
+    function formatPrice(value) {
+      const number = Number(value);
+      return Number.isFinite(number)
+        ? priceFormat.format(number)
+        : "—";
+    }
+
+    function directionClass(value) {
+      return Number(value) >= 0 ? "up" : "down";
+    }
+
+    function findDetail(row) {
+      const exactKey = makeKey(row);
+
+      return (
+        state.data.industryDetails?.[exactKey]
+        || state.data.industryDetails?.[
+          `name::${normalizeName(row.industry)}`
+        ]
+        || null
+      );
     }
 
     function renderList(targetId, rows, direction) {
       const target = document.getElementById(targetId);
 
-      target.innerHTML = rows.map((row, index) => `
-        <div class="rank-item ${direction}">
-          <span class="badge ${direction}">${index + 1}</span>
+      target.innerHTML = rows.map((row, index) => {
+        const key = makeKey(row);
+        state.rowsByKey.set(key, row);
 
-          <div>
-            <div class="industry-name">${row.industry}</div>
-            <div class="industry-market">${row.market || "업종"}</div>
-          </div>
+        return `
+          <button
+            type="button"
+            class="rank-item ${direction}"
+            data-industry-key="${key}"
+            title="${row.industry} 구성 기업 보기"
+          >
+            <span class="badge ${direction}">${index + 1}</span>
 
-          <div class="rate ${direction}">
-            ${formatRate(row.changeRate)}
-          </div>
-        </div>
-      `).join("");
+            <span>
+              <span class="industry-name">${row.industry}</span>
+              <span class="industry-market">${row.market || "업종"}</span>
+            </span>
+
+            <span class="rate ${direction}">
+              ${formatRate(row.changeRate)}
+            </span>
+          </button>
+        `;
+      }).join("");
+
+      target
+        .querySelectorAll("[data-industry-key]")
+        .forEach(button => {
+          button.addEventListener("click", () => {
+            const row = state.rowsByKey.get(
+              button.dataset.industryKey
+            );
+
+            if (row) {
+              openIndustryDetail(row);
+            }
+          });
+        });
     }
 
-    function renderSummary(allRows) {
-      const upRows = allRows.filter(row => row.changeRate > 0);
-      const downRows = allRows.filter(row => row.changeRate < 0);
-
-      document.getElementById("upCount").textContent = `${upRows.length}개`;
-      document.getElementById("downCount").textContent = `${downRows.length}개`;
-    }
-
-    function renderChart(rows) {
-      // 등락률 내림차순:
-      // 상승 업종이 먼저, 하락 업종이 나중.
+    function renderMainChart(rows) {
       const sorted = [...rows].sort(
         (a, b) => b.changeRate - a.changeRate
       );
+
+      sorted.forEach(row => {
+        state.rowsByKey.set(makeKey(row), row);
+      });
 
       const trace = {
         type: "bar",
         orientation: "h",
         x: sorted.map(row => row.changeRate),
         y: sorted.map(row => row.industry),
-        customdata: sorted.map(row => row.market || "업종"),
+        customdata: sorted.map(row => makeKey(row)),
         marker: {
           color: sorted.map(row =>
             row.changeRate >= 0 ? "#ef4444" : "#2563eb"
@@ -511,8 +880,8 @@
         cliponaxis: false,
         hovertemplate:
           "<b>%{y}</b><br>" +
-          "시장: %{customdata}<br>" +
-          "등락률: %{x:.2f}%<extra></extra>"
+          "등락률: %{x:.2f}%<br>" +
+          "클릭하여 구성 기업 보기<extra></extra>"
       };
 
       const maxAbs = Math.max(
@@ -572,18 +941,302 @@
           displaylogo: false,
           displayModeBar: false
         }
+      ).then(chart => {
+        chart.on("plotly_click", event => {
+          const point = event.points?.[0];
+          const key = point?.customdata;
+          const row = state.rowsByKey.get(key);
+
+          if (row) {
+            openIndustryDetail(row);
+          }
+        });
+      });
+    }
+
+    function companyMiniList(companies, direction) {
+      if (!companies.length) {
+        return `
+          <div class="company-mini-row">
+            <span></span>
+            <span class="company-mini-name">해당 기업 없음</span>
+            <span>—</span>
+          </div>
+        `;
+      }
+
+      return companies.map((company, index) => `
+        <div class="company-mini-row">
+          <span class="company-mini-rank ${direction}">
+            ${index + 1}
+          </span>
+
+          <span
+            class="company-mini-name"
+            title="${company.name}"
+          >
+            ${company.name}
+          </span>
+
+          <span class="company-mini-rate ${direction}">
+            ${formatRate(company.changeRate)}
+          </span>
+        </div>
+      `).join("");
+    }
+
+    function renderCompanyChart(companies) {
+      const sorted = [...companies].sort(
+        (a, b) => b.changeRate - a.changeRate
       );
+
+      let chartRows = sorted;
+
+      if (sorted.length > 30) {
+        chartRows = [
+          ...sorted.slice(0, 15),
+          ...sorted.slice(-15)
+        ];
+      }
+
+      const maxAbs = Math.max(
+        1,
+        ...chartRows.map(row => Math.abs(row.changeRate))
+      );
+
+      const trace = {
+        type: "bar",
+        orientation: "h",
+        x: chartRows.map(row => row.changeRate),
+        y: chartRows.map(row => row.name),
+        customdata: chartRows.map(row => row.code || ""),
+        marker: {
+          color: chartRows.map(row =>
+            row.changeRate >= 0 ? "#ef4444" : "#2563eb"
+          )
+        },
+        text: chartRows.map(row => formatRate(row.changeRate)),
+        textposition: "outside",
+        cliponaxis: false,
+        hovertemplate:
+          "<b>%{y}</b><br>" +
+          "종목코드: %{customdata}<br>" +
+          "등락률: %{x:.2f}%<extra></extra>"
+      };
+
+      const dynamicHeight = Math.max(
+        360,
+        Math.min(760, chartRows.length * 25 + 95)
+      );
+
+      document.getElementById("companyChart").style.height =
+        `${dynamicHeight}px`;
+
+      const layout = {
+        margin: {
+          l: 130,
+          r: 70,
+          t: 8,
+          b: 38
+        },
+        paper_bgcolor: "#ffffff",
+        plot_bgcolor: "#ffffff",
+        font: {
+          family:
+            'Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+          color: "#475569",
+          size: 10
+        },
+        xaxis: {
+          range: [-maxAbs * 1.2, maxAbs * 1.2],
+          zeroline: true,
+          zerolinecolor: "#94a3b8",
+          showgrid: true,
+          gridcolor: "#edf2f7",
+          ticksuffix: "%",
+          fixedrange: true
+        },
+        yaxis: {
+          categoryorder: "array",
+          categoryarray: chartRows.map(row => row.name),
+          autorange: "reversed",
+          automargin: true,
+          fixedrange: true
+        },
+        bargap: 0.24,
+        showlegend: false
+      };
+
+      Plotly.newPlot(
+        "companyChart",
+        [trace],
+        layout,
+        {
+          responsive: true,
+          displayModeBar: false,
+          displaylogo: false
+        }
+      );
+    }
+
+    function companyTable(companies) {
+      return `
+        <div class="table-card">
+          <div class="table-title">
+            전체 기업 ${companies.length}개
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>순위</th>
+                  <th>기업명</th>
+                  <th>종목코드</th>
+                  <th>현재가</th>
+                  <th>등락률</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                ${companies.map((company, index) => {
+                  const direction = directionClass(
+                    company.changeRate
+                  );
+
+                  return `
+                    <tr>
+                      <td>${index + 1}</td>
+                      <td>${company.name}</td>
+                      <td>${company.code || "—"}</td>
+                      <td>${formatPrice(company.currentPrice)}</td>
+                      <td class="table-rate ${direction}">
+                        ${formatRate(company.changeRate)}
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function openIndustryDetail(row) {
+      const detail = findDetail(row);
+      const backdrop = document.getElementById("detailBackdrop");
+      const body = document.getElementById("detailBody");
+      const direction = directionClass(row.changeRate);
+
+      document.getElementById("detailTitle").textContent =
+        row.industry;
+
+      document.getElementById("detailSub").innerHTML = `
+        <span class="pill">${row.market || "업종"}</span>
+        <span class="pill ${direction}">
+          업종 등락률 ${formatRate(row.changeRate)}
+        </span>
+        <span class="pill">
+          구성 기업 ${detail?.companyCount ?? 0}개
+        </span>
+      `;
+
+      if (
+        !detail
+        || !Array.isArray(detail.companies)
+        || detail.companies.length === 0
+      ) {
+        body.innerHTML = `
+          <div class="detail-error">
+            <strong>구성 기업 상세 데이터를 표시하지 못했습니다.</strong>
+            <br><br>
+            ${detail?.error || "해당 업종의 상세 데이터가 없습니다."}
+          </div>
+        `;
+
+        backdrop.classList.add("open");
+        document.body.style.overflow = "hidden";
+        return;
+      }
+
+      const companies = [...detail.companies].sort(
+        (a, b) => b.changeRate - a.changeRate
+      );
+
+      const strongest = companies.slice(0, 5);
+      const weakest = [...companies]
+        .sort((a, b) => a.changeRate - b.changeRate)
+        .slice(0, 5);
+
+      body.innerHTML = `
+        <section class="company-rank-grid">
+          <article class="mini-card">
+            <h3 class="mini-title">📈 상승 기업 TOP 5</h3>
+            <div class="company-mini-list">
+              ${companyMiniList(strongest, "up")}
+            </div>
+          </article>
+
+          <article class="mini-card">
+            <h3 class="mini-title">📉 하락 기업 WORST 5</h3>
+            <div class="company-mini-list">
+              ${companyMiniList(weakest, "down")}
+            </div>
+          </article>
+        </section>
+
+        <section class="detail-chart-card">
+          <h3 class="detail-chart-title">
+            기업별 등락률
+          </h3>
+          <div id="companyChart"></div>
+        </section>
+
+        ${companyTable(companies)}
+
+        <div class="source-note">
+          업종 순위: 한국경제 업종등락 · 구성 기업 상세:
+          네이버 금융 업종별 시세 · 데이터는 지연되거나 오류가 있을 수 있습니다.
+        </div>
+      `;
+
+      backdrop.classList.add("open");
+      document.body.style.overflow = "hidden";
+
+      requestAnimationFrame(() => {
+        renderCompanyChart(companies);
+      });
+    }
+
+    function closeIndustryDetail() {
+      const backdrop = document.getElementById("detailBackdrop");
+      backdrop.classList.remove("open");
+      document.body.style.overflow = "";
+
+      const companyChart = document.getElementById("companyChart");
+
+      if (companyChart) {
+        try {
+          Plotly.purge(companyChart);
+        } catch (error) {
+          // 차트가 아직 만들어지지 않은 경우 무시합니다.
+        }
+      }
     }
 
     async function loadData() {
       try {
-        const response = await fetch(`data.json?t=${Date.now()}`);
+        const response = await fetch(
+          `data.json?t=${Date.now()}`
+        );
 
         if (!response.ok) {
           throw new Error("data.json을 불러오지 못했습니다.");
         }
 
         const data = await response.json();
+        state.data = data;
 
         document.getElementById("marketDate").textContent =
           data.marketDate
@@ -593,27 +1246,48 @@
         document.getElementById("updatedAt").textContent =
           `마지막 갱신 ${data.updatedAt}`;
 
-        renderSummary(data.allRows || []);
         renderList(
           "strongestList",
           data.strongestTop5 || [],
           "up"
         );
+
         renderList(
           "weakestList",
           data.weakestTop5 || [],
           "down"
         );
-        renderChart(data.chartRows || []);
+
+        renderMainChart(data.chartRows || []);
 
       } catch (error) {
-        document.querySelector(".wrap").innerHTML =
-          `<div class="error">
-            <strong>대시보드를 표시하지 못했습니다.</strong><br><br>
+        document.querySelector(".wrap").innerHTML = `
+          <div class="detail-error">
+            <strong>대시보드를 표시하지 못했습니다.</strong>
+            <br><br>
             ${error.message}
-          </div>`;
+          </div>
+        `;
       }
     }
+
+    document
+      .getElementById("closeDetail")
+      .addEventListener("click", closeIndustryDetail);
+
+    document
+      .getElementById("detailBackdrop")
+      .addEventListener("click", event => {
+        if (event.target.id === "detailBackdrop") {
+          closeIndustryDetail();
+        }
+      });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        closeIndustryDetail();
+      }
+    });
 
     loadData();
   </script>
