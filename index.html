@@ -959,7 +959,7 @@
         return `
           <div class="company-mini-row">
             <span></span>
-            <span class="company-mini-name">해당 기업 없음</span>
+            <span class="company-mini-name">해당 방향의 기업 없음</span>
             <span>—</span>
           </div>
         `;
@@ -1164,8 +1164,12 @@
         (a, b) => b.changeRate - a.changeRate
       );
 
-      const strongest = companies.slice(0, 5);
-      const weakest = [...companies]
+      const strongest = companies
+        .filter(company => company.changeRate > 0)
+        .slice(0, 5);
+
+      const weakest = companies
+        .filter(company => company.changeRate < 0)
         .sort((a, b) => a.changeRate - b.changeRate)
         .slice(0, 5);
 

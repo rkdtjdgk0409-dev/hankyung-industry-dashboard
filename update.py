@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 import re
 import shutil
 import time
@@ -329,89 +330,201 @@ def extract_code_from_text_or_href(
     return ""
 
 
-def parse_company_table_html(
+def find_company_name_column(
+    columns: list[str],
+) -> str | None:
+    scored: list[tuple[int, str]] = []
+
+    for column in columns:
+        normalized = normalize_column(column)
+        score = 0
+
+        if normalized == "종목명":
+            score = 100
+        elif normalized == "기업명":
+            score = 95
+        elif normalized == "종목":
+            score = 90
+        elif "종목명" in normalized:
+            score = 80
+        elif "기업명" in normalized:
+            score = 75
+
+        if score:
+            scored.append((score, column))
+
+    if not scored:
+        return None
+
+    scored.sort(reverse=True)
+    return scored[0][1]
+
+
+def find_company_rate_column(
+    columns: list[str],
+) -> str | None:
+    """
+    기업 표의 실제 등락률 열만 선택합니다.
+
+    '52주 등락률', '업종 등락률' 등 다른 퍼센트 열보다
+    정확히 '등락률'인 열을 우선합니다.
+    """
+    scored: list[tuple[int, str]] = []
+
+    for column in columns:
+        normalized = normalize_column(column)
+        score = 0
+
+        if normalized in {
+            "등락률",
+            "등락률(%)",
+            "등락률%",
+            "등락률％",
+        }:
+            score = 100
+        elif (
+            "등락률" in normalized
+            and "52주" not in normalized
+            and "업종" not in normalized
+            and "누적" not in normalized
+        ):
+            score = 80
+
+        if score:
+            scored.append((score, column))
+
+    if not scored:
+        return None
+
+    scored.sort(reverse=True)
+    return scored[0][1]
+
+
+def find_company_price_column(
+    columns: list[str],
+) -> str | None:
+    for target in ("현재가", "종가"):
+        for column in columns:
+            normalized = normalize_column(column)
+
+            if normalized == target:
+                return column
+
+    for column in columns:
+        normalized = normalize_column(column)
+
+        if "현재가" in normalized or "종가" in normalized:
+            return column
+
+    return None
+
+
+def parse_rate_value(
+    value: Any,
+    *,
+    element_class: str = "",
+) -> float | None:
+    text = clean_text(value)
+    rate = parse_number(text)
+
+    if rate is None:
+        return None
+
+    # 텍스트에 부호가 없고 색상/클래스에 방향이 있는 경우 보완합니다.
+    if not re.search(r"[+\-−＋]", text):
+        class_text = element_class.lower()
+
+        down_hints = (
+            "down",
+            "fall",
+            "minus",
+            "negative",
+            "blue",
+            "하락",
+        )
+        up_hints = (
+            "up",
+            "rise",
+            "plus",
+            "positive",
+            "red",
+            "상승",
+        )
+
+        if any(hint in class_text for hint in down_hints):
+            rate = -abs(rate)
+        elif any(hint in class_text for hint in up_hints):
+            rate = abs(rate)
+
+    if not -40 <= rate <= 40:
+        return None
+
+    return float(rate)
+
+
+def build_code_map_from_table(
     table_html: str,
-) -> list[dict[str, Any]]:
+) -> dict[str, str]:
     soup = BeautifulSoup(table_html, "html.parser")
-    table = soup.find("table")
+    code_map: dict[str, str] = {}
 
-    if table is None:
-        return []
+    for row in soup.select("tr"):
+        for link in row.select("a[href]"):
+            name = clean_text(link.get_text(" ", strip=True))
+            href = link.get("href", "")
+            code = extract_code_from_text_or_href(
+                clean_text(row.get_text(" ", strip=True)),
+                href,
+            )
 
-    header_cells = [
-        normalize_column(cell.get_text(" ", strip=True))
-        for cell in table.select("thead th")
+            if name and code:
+                code_map.setdefault(normalize_name(name), code)
+
+    return code_map
+
+
+def dataframe_to_companies(
+    dataframe: pd.DataFrame,
+    *,
+    code_map: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    table = dataframe.copy()
+    table.columns = [
+        flatten_column(column)
+        for column in table.columns
     ]
 
-    if not header_cells:
-        header_row = table.find("tr")
+    columns = list(table.columns)
+    name_column = find_company_name_column(columns)
+    rate_column = find_company_rate_column(columns)
+    price_column = find_company_price_column(columns)
 
-        if header_row:
-            header_cells = [
-                normalize_column(cell.get_text(" ", strip=True))
-                for cell in header_row.select("th, td")
-            ]
-
-    name_index = None
-    rate_index = None
-    price_index = None
-
-    for index, header in enumerate(header_cells):
-        if (
-            name_index is None
-            and ("종목명" in header or header == "종목")
-        ):
-            name_index = index
-
-        if rate_index is None and "등락률" in header:
-            rate_index = index
-
-        if (
-            price_index is None
-            and ("현재가" in header or "종가" in header)
-        ):
-            price_index = index
-
-    if name_index is None or rate_index is None:
+    if not name_column or not rate_column:
         return []
 
+    code_map = code_map or {}
     companies: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
 
-    for row in table.select("tbody tr, tr"):
-        cells = row.select("td")
-
-        if not cells:
-            continue
-
-        if max(name_index, rate_index) >= len(cells):
-            continue
-
-        name_cell = cells[name_index]
-        name = clean_text(name_cell.get_text(" ", strip=True))
-        rate = parse_number(cells[rate_index].get_text(" ", strip=True))
+    for _, row in table.iterrows():
+        name = clean_text(row.get(name_column))
+        raw_rate = row.get(rate_column)
+        rate = parse_rate_value(raw_rate)
 
         if (
             not name
             or name.lower() == "nan"
+            or name in {"종목명", "기업명", "종목"}
             or rate is None
         ):
             continue
 
-        link = name_cell.find("a")
-        href = link.get("href", "") if link else ""
-        row_text = clean_text(row.get_text(" ", strip=True))
-        code = extract_code_from_text_or_href(row_text, href)
-
-        current_price = None
-
-        if (
-            price_index is not None
-            and price_index < len(cells)
-        ):
-            current_price = parse_number(
-                cells[price_index].get_text(" ", strip=True)
-            )
+        code = code_map.get(normalize_name(name), "")
+        current_price = (
+            parse_number(row.get(price_column))
+            if price_column
+            else None
+        )
 
         key = (code, name)
 
@@ -424,7 +537,7 @@ def parse_company_table_html(
                 "name": name,
                 "code": code,
                 "currentPrice": current_price,
-                "changeRate": round(float(rate), 2),
+                "changeRate": round(rate, 2),
             }
         )
 
@@ -435,11 +548,116 @@ def parse_company_table_html(
     )
 
 
+def parse_company_table_html(
+    table_html: str,
+) -> list[dict[str, Any]]:
+    """
+    pandas가 rowspan/colspan을 정리한 결과에서
+    실제 '등락률' 열을 읽습니다.
+
+    기존처럼 th 인덱스와 td 인덱스를 수동으로 맞추지 않으므로
+    한 칸씩 밀려 엉뚱한 퍼센트를 읽는 문제를 막습니다.
+    """
+    try:
+        dataframes = pd.read_html(StringIO(table_html))
+    except ValueError:
+        return []
+
+    code_map = build_code_map_from_table(table_html)
+    best: list[dict[str, Any]] = []
+
+    for dataframe in dataframes:
+        companies = dataframe_to_companies(
+            dataframe,
+            code_map=code_map,
+        )
+
+        if company_dataset_score(companies) > company_dataset_score(best):
+            best = companies
+
+    return best
+
+
+def company_dataset_validation_error(
+    companies: list[dict[str, Any]],
+) -> str | None:
+    if len(companies) < 2:
+        return "기업 수가 2개 미만입니다."
+
+    names = [
+        normalize_name(company.get("name", ""))
+        for company in companies
+    ]
+
+    if len(set(names)) < max(2, len(companies) // 2):
+        return "기업명이 과도하게 중복됩니다."
+
+    rates = []
+
+    for company in companies:
+        rate = company.get("changeRate")
+
+        if not isinstance(rate, (int, float)):
+            return "숫자가 아닌 등락률이 있습니다."
+
+        if not -40 <= float(rate) <= 40:
+            return "허용 범위를 벗어난 등락률이 있습니다."
+
+        rates.append(round(float(rate), 4))
+
+    counts = Counter(rates)
+    most_common_count = counts.most_common(1)[0][1]
+
+    # 스크린샷처럼 35개 기업이 모두 -8.3%인 데이터는
+    # 기업별 값이 아니라 상위 컨테이너의 공통 값이 복제된 것입니다.
+    if (
+        len(companies) >= 8
+        and most_common_count / len(companies) >= 0.80
+        and len(counts) <= 3
+    ):
+        return (
+            "대부분의 기업 등락률이 동일합니다. "
+            "기업별 열이 아닌 공통 퍼센트를 읽은 것으로 판단됩니다."
+        )
+
+    return None
+
+
+def company_dataset_score(
+    companies: list[dict[str, Any]],
+) -> float:
+    if not companies:
+        return -1
+
+    validation_error = company_dataset_validation_error(companies)
+
+    if validation_error:
+        return -1
+
+    rates = [
+        round(float(company["changeRate"]), 4)
+        for company in companies
+    ]
+
+    distinct_ratio = len(set(rates)) / len(rates)
+    code_count = sum(
+        1
+        for company in companies
+        if company.get("code")
+    )
+
+    return (
+        len(companies) * 10
+        + distinct_ratio * 20
+        + code_count * 0.1
+    )
+
+
 def parse_company_tables_from_html(
     html: str,
 ) -> list[dict[str, Any]]:
     soup = BeautifulSoup(html, "html.parser")
-    best: list[dict[str, Any]] = []
+    candidates: list[list[dict[str, Any]]] = []
 
     for table in soup.find_all("table"):
         table_text = normalize_column(
@@ -450,6 +668,7 @@ def parse_company_tables_from_html(
             "등락률" not in table_text
             or (
                 "종목명" not in table_text
+                and "기업명" not in table_text
                 and "종목" not in table_text
             )
         ):
@@ -457,16 +676,22 @@ def parse_company_tables_from_html(
 
         companies = parse_company_table_html(str(table))
 
-        if len(companies) > len(best):
-            best = companies
+        if companies:
+            candidates.append(companies)
 
-    return best
+    if not candidates:
+        return []
+
+    return max(
+        candidates,
+        key=company_dataset_score,
+    )
 
 
 def parse_visible_company_tables(
     driver: webdriver.Chrome,
 ) -> list[dict[str, Any]]:
-    best: list[dict[str, Any]] = []
+    candidates: list[list[dict[str, Any]]] = []
 
     for table in driver.find_elements(By.TAG_NAME, "table"):
         try:
@@ -479,6 +704,7 @@ def parse_visible_company_tables(
                 "등락률" not in table_text
                 or (
                     "종목명" not in table_text
+                    and "기업명" not in table_text
                     and "종목" not in table_text
                 )
             ):
@@ -487,21 +713,317 @@ def parse_visible_company_tables(
             outer_html = table.get_attribute("outerHTML")
             companies = parse_company_table_html(outer_html)
 
-            if len(companies) > len(best):
-                best = companies
+            if companies:
+                candidates.append(companies)
 
         except StaleElementReferenceException:
             continue
 
+    if not candidates:
+        return []
+
+    best = max(candidates, key=company_dataset_score)
+
+    if company_dataset_score(best) < 0:
+        return []
+
     return best
+
+
+def parse_role_grid(
+    grid: WebElement,
+) -> list[dict[str, Any]]:
+    try:
+        headers = grid.find_elements(
+            By.CSS_SELECTOR,
+            "[role='columnheader']",
+        )
+        header_texts = [
+            normalize_column(header.text)
+            for header in headers
+            if header.is_displayed()
+        ]
+
+        name_index = None
+        rate_index = None
+        price_index = None
+
+        for index, header in enumerate(header_texts):
+            if (
+                name_index is None
+                and header in {"종목명", "기업명", "종목"}
+            ):
+                name_index = index
+
+            if (
+                rate_index is None
+                and (
+                    header == "등락률"
+                    or header.startswith("등락률(")
+                )
+            ):
+                rate_index = index
+
+            if (
+                price_index is None
+                and header in {"현재가", "종가"}
+            ):
+                price_index = index
+
+        if name_index is None or rate_index is None:
+            return []
+
+        companies: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+
+        for row in grid.find_elements(
+            By.CSS_SELECTOR,
+            "[role='row']",
+        ):
+            cells = row.find_elements(
+                By.CSS_SELECTOR,
+                "[role='cell'], "
+                "[role='gridcell'], "
+                "[role='rowheader']",
+            )
+
+            cells = [
+                cell
+                for cell in cells
+                if cell.is_displayed()
+            ]
+
+            if max(name_index, rate_index) >= len(cells):
+                continue
+
+            name = clean_text(cells[name_index].text)
+            rate_cell = cells[rate_index]
+            rate = parse_rate_value(
+                rate_cell.text,
+                element_class=(
+                    rate_cell.get_attribute("class") or ""
+                ),
+            )
+
+            if not name or rate is None:
+                continue
+
+            href = ""
+
+            try:
+                link = cells[name_index].find_element(
+                    By.CSS_SELECTOR,
+                    "a[href]",
+                )
+                href = link.get_attribute("href") or ""
+            except Exception:
+                pass
+
+            code = extract_code_from_text_or_href(
+                clean_text(row.text),
+                href,
+            )
+
+            current_price = None
+
+            if (
+                price_index is not None
+                and price_index < len(cells)
+            ):
+                current_price = parse_number(
+                    cells[price_index].text
+                )
+
+            key = (code, name)
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+            companies.append(
+                {
+                    "name": name,
+                    "code": code,
+                    "currentPrice": current_price,
+                    "changeRate": round(rate, 2),
+                }
+            )
+
+        return sorted(
+            companies,
+            key=lambda item: item["changeRate"],
+            reverse=True,
+        )
+
+    except StaleElementReferenceException:
+        return []
+
+
+def parse_visible_role_grids(
+    driver: webdriver.Chrome,
+) -> list[dict[str, Any]]:
+    candidates: list[list[dict[str, Any]]] = []
+
+    for grid in driver.find_elements(
+        By.CSS_SELECTOR,
+        "[role='table'], [role='grid']",
+    ):
+        try:
+            if not grid.is_displayed():
+                continue
+
+            companies = parse_role_grid(grid)
+
+            if companies:
+                candidates.append(companies)
+
+        except StaleElementReferenceException:
+            continue
+
+    if not candidates:
+        return []
+
+    best = max(candidates, key=company_dataset_score)
+
+    if company_dataset_score(best) < 0:
+        return []
+
+    return best
+
+
+def rate_from_container(
+    container: WebElement,
+) -> float | None:
+    """
+    행 내부에서 등락률로 보이는 요소만 선택합니다.
+
+    상위 카드 전체에 있는 마지막 퍼센트를 무조건 사용하는
+    기존 방식은 제거했습니다.
+    """
+    selector = (
+        "[class*='rate'], "
+        "[class*='change'], "
+        "[class*='fluct'], "
+        "[class*='percent'], "
+        "[class*='ratio'], "
+        "[data-field*='rate'], "
+        "[data-column*='rate']"
+    )
+
+    hinted_rates: list[float] = []
+
+    for element in container.find_elements(
+        By.CSS_SELECTOR,
+        selector,
+    ):
+        try:
+            if not element.is_displayed():
+                continue
+
+            text = clean_text(element.text)
+
+            if "%" not in text:
+                continue
+
+            rate = parse_rate_value(
+                text,
+                element_class=(
+                    element.get_attribute("class") or ""
+                ),
+            )
+
+            if rate is not None:
+                hinted_rates.append(rate)
+
+        except StaleElementReferenceException:
+            continue
+
+    if len(hinted_rates) == 1:
+        return hinted_rates[0]
+
+    row_text = clean_text(container.text)
+    percent_tokens = re.findall(
+        r"[+\-−＋]?\s*\d+(?:\.\d+)?\s*%",
+        row_text,
+    )
+
+    signed_tokens = [
+        token
+        for token in percent_tokens
+        if re.search(r"[+\-−＋]", token)
+    ]
+
+    if len(signed_tokens) == 1:
+        return parse_rate_value(signed_tokens[0])
+
+    if len(percent_tokens) == 1:
+        return parse_rate_value(percent_tokens[0])
+
+    return None
+
+
+def find_smallest_company_row(
+    link: WebElement,
+) -> tuple[WebElement, float] | None:
+    """
+    기업 링크에서 위로 올라가며 가장 작은 행 컨테이너를 찾습니다.
+
+    여러 기업을 한꺼번에 포함하는 상위 div는 제외합니다.
+    """
+    current = link
+
+    for _ in range(8):
+        try:
+            current = current.find_element(
+                By.XPATH,
+                "./parent::*",
+            )
+
+            if not current.is_displayed():
+                continue
+
+            links = current.find_elements(
+                By.CSS_SELECTOR,
+                "a[href]",
+            )
+
+            company_like_links = [
+                candidate
+                for candidate in links
+                if candidate.is_displayed()
+                and clean_text(candidate.text)
+            ]
+
+            if len(company_like_links) > 2:
+                continue
+
+            row_text = clean_text(current.text)
+
+            if (
+                not row_text
+                or len(row_text) > 500
+                or "%" not in row_text
+            ):
+                continue
+
+            rate = rate_from_container(current)
+
+            if rate is not None:
+                return current, rate
+
+        except StaleElementReferenceException:
+            return None
+
+    return None
 
 
 def parse_company_rows_from_visible_links(
     driver: webdriver.Chrome,
 ) -> list[dict[str, Any]]:
     """
-    상세 영역이 table이 아니라 div 기반으로 바뀐 경우를 위한 예비 파서입니다.
-    종목 링크와 같은 행에 있는 등락률을 읽습니다.
+    table/role-grid가 아닌 div 기반 화면용 최후의 예비 파서입니다.
+
+    행별 등락률을 명확히 찾지 못하면 데이터를 만들지 않습니다.
     """
     companies: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
@@ -523,62 +1045,40 @@ def parse_company_rows_from_visible_links(
             if not name:
                 continue
 
+            row_result = find_smallest_company_row(link)
+
+            if row_result is None:
+                continue
+
+            container, rate = row_result
             href = link.get_attribute("href") or ""
-            code = extract_code_from_text_or_href(name, href)
+            code = extract_code_from_text_or_href(
+                clean_text(container.text),
+                href,
+            )
 
-            container = None
+            current_price = None
 
-            for xpath in (
-                "./ancestor::tr[1]",
-                "./ancestor::*[@role='row'][1]",
-                "./ancestor::li[1]",
-                "./ancestor::div[1]",
+            price_selectors = (
+                "[class*='price'], "
+                "[class*='current'], "
+                "[data-field*='price']"
+            )
+
+            for price_element in container.find_elements(
+                By.CSS_SELECTOR,
+                price_selectors,
             ):
-                try:
-                    candidate = link.find_element(By.XPATH, xpath)
-
-                    if candidate.is_displayed():
-                        container = candidate
-                        break
-                except Exception:
-                    continue
-
-            if container is None:
-                continue
-
-            row_text = clean_text(container.text)
-            percent_matches = re.findall(
-                r"[+-]?\d+(?:\.\d+)?\s*%",
-                row_text,
-            )
-
-            if not percent_matches:
-                continue
-
-            rate = parse_number(percent_matches[-1])
-
-            if rate is None:
-                continue
-
-            number_candidates = [
-                parse_number(value)
-                for value in re.findall(
-                    r"[+-]?\d[\d,]*(?:\.\d+)?%?",
-                    row_text,
+                candidate_price = parse_number(
+                    price_element.text
                 )
-                if "%" not in value
-            ]
-            number_candidates = [
-                number
-                for number in number_candidates
-                if number is not None
-            ]
 
-            current_price = (
-                number_candidates[0]
-                if number_candidates
-                else None
-            )
+                if (
+                    candidate_price is not None
+                    and candidate_price > 0
+                ):
+                    current_price = candidate_price
+                    break
 
             key = (code, name)
 
@@ -591,30 +1091,75 @@ def parse_company_rows_from_visible_links(
                     "name": name,
                     "code": code,
                     "currentPrice": current_price,
-                    "changeRate": round(float(rate), 2),
+                    "changeRate": round(rate, 2),
                 }
             )
 
         except StaleElementReferenceException:
             continue
 
-    return sorted(
+    companies = sorted(
         companies,
         key=lambda item: item["changeRate"],
         reverse=True,
     )
 
+    validation_error = company_dataset_validation_error(
+        companies
+    )
+
+    if validation_error:
+        print(
+            "기업 링크 예비 파서 결과 폐기:",
+            validation_error,
+        )
+        return []
+
+    return companies
+
 
 def company_rows_visible(
     driver: webdriver.Chrome,
 ) -> list[dict[str, Any]]:
-    companies = parse_visible_company_tables(driver)
+    parsers = (
+        ("HTML table", parse_visible_company_tables),
+        ("role grid", parse_visible_role_grids),
+        ("link fallback", parse_company_rows_from_visible_links),
+    )
 
-    if companies:
+    for parser_name, parser in parsers:
+        companies = parser(driver)
+
+        if not companies:
+            continue
+
+        validation_error = company_dataset_validation_error(
+            companies
+        )
+
+        if validation_error:
+            print(
+                f"{parser_name} 결과 폐기: "
+                f"{validation_error}"
+            )
+            continue
+
+        distinct_rates = len(
+            {
+                company["changeRate"]
+                for company in companies
+            }
+        )
+
+        print(
+            f"{parser_name} 파서 성공: "
+            f"{len(companies)}개 기업, "
+            f"{distinct_rates}개 서로 다른 등락률"
+        )
+
         return companies
 
-    return parse_company_rows_from_visible_links(driver)
-
+    return []
 
 def candidate_click_targets(
     driver: webdriver.Chrome,
@@ -824,19 +1369,31 @@ def scrape_hankyung_industry_detail(
             )
 
             if companies:
-                source_url = driver.current_url
-
-                close_detail_or_restore(
-                    driver,
-                    original_handle,
+                validation_error = (
+                    company_dataset_validation_error(
+                        companies
+                    )
                 )
 
-                return {
-                    "sourceIndustryName": industry,
-                    "sourceUrl": source_url,
-                    "companies": companies,
-                    "error": None,
-                }
+                if validation_error:
+                    last_error = (
+                        "기업 상세 데이터 검증 실패: "
+                        + validation_error
+                    )
+                else:
+                    source_url = driver.current_url
+
+                    close_detail_or_restore(
+                        driver,
+                        original_handle,
+                    )
+
+                    return {
+                        "sourceIndustryName": industry,
+                        "sourceUrl": source_url,
+                        "companies": companies,
+                        "error": None,
+                    }
 
             last_error = (
                 "업종을 클릭했지만 기업 상세 표가 나타나지 않았습니다."
