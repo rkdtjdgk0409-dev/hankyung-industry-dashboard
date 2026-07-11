@@ -1,20 +1,15 @@
-한국경제 업종등락 동적 페이지 수정파일
+디자인 변경용 파일입니다.
 
-오류 원인
-- 원본 업종 표가 자바스크립트로 표시됨
-- requests로 받은 최초 HTML에는 실제 업종 표가 없어 기존 코드가 실패함
+1. GitHub의 hankyung-industry-dashboard 저장소를 엽니다.
+2. Code → Add file → Upload files를 누릅니다.
+3. 이 index.html을 업로드해 기존 파일을 교체합니다.
+4. Commit changes를 누릅니다.
+5. Actions → 한경 업종등락 자동 갱신 → Run workflow를 실행합니다.
+6. build와 deploy가 성공하면 GitHub Pages를 Ctrl+F5로 새로고침합니다.
+7. 노션 페이지도 새로고침합니다.
 
-교체할 파일
-- update.py
-- requirements.txt
-
-적용 순서
-1. GitHub 저장소 Code 화면으로 이동
-2. Add file → Upload files
-3. update.py와 requirements.txt 업로드
-4. Commit changes
-5. Actions → 한경 업종등락 자동 갱신
-6. Run workflow로 새 작업 실행
-7. build와 deploy가 모두 초록색인지 확인
-
-update.yml, index.html, data.json은 교체하지 않아도 됩니다.
+차트 정렬:
+- 등락률이 높은 업종부터 낮은 업종 순서
+- 상승 업종은 차트 위쪽
+- 하락 업종은 차트 아래쪽
+- 0% 기준선의 오른쪽은 상승, 왼쪽은 하락

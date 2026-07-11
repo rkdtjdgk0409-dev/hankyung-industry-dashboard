@@ -4,27 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>업종별 등락 대시보드</title>
+
   <script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
+
   <style>
     :root {
-      --bg: #f6f8fc;
+      --bg: #f4f7fb;
       --card: #ffffff;
-      --line: #e8edf5;
-      --text: #0f172a;
+      --line: #e7ecf3;
+      --text: #111827;
       --muted: #6b7280;
       --up: #ef4444;
+      --up-dark: #dc2626;
       --up-soft: #fff1f2;
       --down: #2563eb;
+      --down-dark: #1d4ed8;
       --down-soft: #eff6ff;
-      --shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
-      color-scheme: light;
+      --neutral: #94a3b8;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.07);
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
-    html, body {
+    html,
+    body {
       margin: 0;
-      background: var(--bg);
+      min-height: 0;
+      background:
+        radial-gradient(circle at top left, rgba(37, 99, 235, 0.07), transparent 28%),
+        radial-gradient(circle at top right, rgba(239, 68, 68, 0.07), transparent 28%),
+        var(--bg);
       color: var(--text);
       font-family:
         Pretendard,
@@ -34,133 +45,277 @@
         sans-serif;
     }
 
+    body {
+      overflow-x: hidden;
+    }
+
     .wrap {
-      width: min(1120px, calc(100% - 16px));
+      width: min(1180px, calc(100% - 18px));
       margin: 10px auto;
     }
 
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 18px 20px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+      box-shadow: var(--shadow);
       margin-bottom: 10px;
-      font-size: 12px;
-      color: var(--muted);
     }
 
-    .grid {
+    .hero::after {
+      content: "";
+      position: absolute;
+      top: -80px;
+      right: -70px;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: linear-gradient(
+        135deg,
+        rgba(239, 68, 68, 0.11),
+        rgba(37, 99, 235, 0.09)
+      );
+    }
+
+    .hero-row {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(22px, 3vw, 32px);
+      line-height: 1.15;
+      letter-spacing: -0.5px;
+    }
+
+    .hero-sub {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .time-box {
+      flex: 0 0 auto;
+      text-align: right;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 9px;
+      margin-bottom: 10px;
+    }
+
+    .summary-card {
+      min-height: 88px;
+      padding: 14px 15px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+
+    .summary-label {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      margin-bottom: 7px;
+    }
+
+    .summary-value {
+      font-size: 24px;
+      font-weight: 850;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .summary-value.up {
+      color: var(--up);
+    }
+
+    .summary-value.down {
+      color: var(--down);
+    }
+
+    .summary-note {
+      margin-top: 7px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .rank-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
       margin-bottom: 10px;
     }
 
-    .card {
-      background: var(--card);
+    .rank-card,
+    .chart-card {
       border: 1px solid var(--line);
-      border-radius: 18px;
+      border-radius: 20px;
+      background: var(--card);
       box-shadow: var(--shadow);
     }
 
-    .section {
+    .rank-card {
       padding: 14px;
     }
 
-    .section h2 {
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       margin: 0 0 12px;
       font-size: 15px;
-      line-height: 1.3;
+      font-weight: 800;
     }
 
-    .items {
+    .title-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .title-dot.up {
+      background: var(--up);
+      box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.1);
+    }
+
+    .title-dot.down {
+      background: var(--down);
+      box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.1);
+    }
+
+    .rank-list {
       display: grid;
-      gap: 10px;
+      gap: 8px;
     }
 
-    .item {
-      display: flex;
+    .rank-item {
+      display: grid;
+      grid-template-columns: 30px minmax(0, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
       gap: 10px;
-      min-height: 46px;
-      padding: 10px 12px;
+      min-height: 49px;
+      padding: 8px 10px;
       border-radius: 14px;
+      border: 1px solid transparent;
     }
 
-    .item.up {
-      background: var(--up-soft);
+    .rank-item.up {
+      background: linear-gradient(90deg, var(--up-soft), #fff);
+      border-color: rgba(239, 68, 68, 0.08);
     }
 
-    .item.down {
-      background: var(--down-soft);
+    .rank-item.down {
+      background: linear-gradient(90deg, var(--down-soft), #fff);
+      border-color: rgba(37, 99, 235, 0.08);
     }
 
-    .left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .rank {
-      flex: 0 0 auto;
-      width: 22px;
-      height: 22px;
-      border-radius: 999px;
+    .badge {
+      width: 28px;
+      height: 28px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      border-radius: 10px;
+      color: white;
       font-size: 12px;
-      font-weight: 700;
-      color: #fff;
+      font-weight: 800;
     }
 
-    .rank.up {
-      background: var(--up);
+    .badge.up {
+      background: linear-gradient(135deg, var(--up), var(--up-dark));
     }
 
-    .rank.down {
-      background: var(--down);
+    .badge.down {
+      background: linear-gradient(135deg, var(--down), var(--down-dark));
     }
 
-    .industry {
+    .industry-name {
       min-width: 0;
       font-size: 13px;
-      font-weight: 650;
-      white-space: nowrap;
+      font-weight: 750;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .meta {
-      color: var(--muted);
-      font-size: 11px;
       white-space: nowrap;
     }
 
-    .change {
-      flex: 0 0 auto;
+    .industry-market {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .rate {
       font-size: 14px;
-      font-weight: 800;
+      font-weight: 850;
       font-variant-numeric: tabular-nums;
     }
 
-    .change.up {
+    .rate.up {
       color: var(--up);
     }
 
-    .change.down {
+    .rate.down {
       color: var(--down);
     }
 
     .chart-card {
-      padding: 14px;
+      padding: 14px 14px 8px;
+    }
+
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 2px;
     }
 
     .chart-title {
-      margin: 0 0 10px;
+      margin: 0;
       font-size: 15px;
+      font-weight: 800;
+    }
+
+    .legend {
+      display: flex;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend i {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+    }
+
+    .legend i.up {
+      background: var(--up);
+    }
+
+    .legend i.down {
+      background: var(--down);
     }
 
     #chart {
@@ -168,48 +323,123 @@
       height: 390px;
     }
 
-    .empty, .error {
+    .error {
       padding: 22px;
+      color: #991b1b;
       text-align: center;
-      color: var(--muted);
       font-size: 13px;
     }
 
-    .error {
-      color: #991b1b;
-    }
+    @media (max-width: 880px) {
+      .summary-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
 
-    @media (max-width: 760px) {
-      .grid {
+      .rank-grid {
         grid-template-columns: 1fr;
       }
+
+      .hero-row {
+        flex-direction: column;
+      }
+
+      .time-box {
+        text-align: left;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .summary-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .summary-card {
+        min-height: 78px;
+      }
+
+      .summary-value {
+        font-size: 20px;
+      }
+
       #chart {
         height: 460px;
       }
     }
   </style>
 </head>
+
 <body>
   <main class="wrap">
-    <div class="topbar">
-      <div id="marketDate">업종 데이터 불러오는 중...</div>
-      <div id="updatedAt">-</div>
-    </div>
+    <section class="hero">
+      <div class="hero-row">
+        <div>
+          <h1>업종별 등락 대시보드</h1>
+          <div class="hero-sub">
+            강한 업종과 약한 업종을 한눈에 비교하고 시장 주도 흐름을 확인합니다.
+          </div>
+        </div>
 
-    <section class="grid">
-      <div class="card section">
-        <h2>📈 강한 업종 TOP 5</h2>
-        <div id="strongestList" class="items"></div>
-      </div>
-
-      <div class="card section">
-        <h2>📉 약한 업종 WORST 5</h2>
-        <div id="weakestList" class="items"></div>
+        <div class="time-box">
+          <div id="marketDate">기준일 확인 중</div>
+          <div id="updatedAt">마지막 갱신 확인 중</div>
+        </div>
       </div>
     </section>
 
-    <section class="card chart-card">
-      <h2 class="chart-title">📊 업종별 등락률 차트</h2>
+    <section class="summary-grid">
+      <article class="summary-card">
+        <div class="summary-label">상승 업종 수</div>
+        <div class="summary-value up" id="upCount">—</div>
+        <div class="summary-note">0% 초과 업종</div>
+      </article>
+
+      <article class="summary-card">
+        <div class="summary-label">하락 업종 수</div>
+        <div class="summary-value down" id="downCount">—</div>
+        <div class="summary-note">0% 미만 업종</div>
+      </article>
+
+      <article class="summary-card">
+        <div class="summary-label">전체 평균 등락률</div>
+        <div class="summary-value" id="averageRate">—</div>
+        <div class="summary-note">전체 업종 단순 평균</div>
+      </article>
+
+      <article class="summary-card">
+        <div class="summary-label">상승·하락 격차</div>
+        <div class="summary-value" id="spreadRate">—</div>
+        <div class="summary-note">최고와 최저 등락률 차이</div>
+      </article>
+    </section>
+
+    <section class="rank-grid">
+      <article class="rank-card">
+        <h2 class="section-title">
+          <span class="title-dot up"></span>
+          강한 업종 TOP 5
+        </h2>
+        <div class="rank-list" id="strongestList"></div>
+      </article>
+
+      <article class="rank-card">
+        <h2 class="section-title">
+          <span class="title-dot down"></span>
+          약한 업종 WORST 5
+        </h2>
+        <div class="rank-list" id="weakestList"></div>
+      </article>
+    </section>
+
+    <section class="chart-card">
+      <div class="chart-header">
+        <h2 class="chart-title">업종별 등락률 비교</h2>
+
+        <div class="legend">
+          <span><i class="up"></i> 상승</span>
+          <span><i class="down"></i> 하락</span>
+        </div>
+      </div>
+
       <div id="chart"></div>
     </section>
   </main>
@@ -220,87 +450,149 @@
       maximumFractionDigits: 2
     });
 
-    function signRate(rate) {
-      return `${rate > 0 ? "+" : ""}${numberFormat.format(rate)}%`;
+    function formatRate(value) {
+      const sign = value > 0 ? "+" : "";
+      return `${sign}${numberFormat.format(value)}%`;
     }
 
     function renderList(targetId, rows, direction) {
       const target = document.getElementById(targetId);
 
-      if (!rows || rows.length === 0) {
-        target.innerHTML = `<div class="empty">표시할 데이터가 없습니다.</div>`;
-        return;
-      }
-
       target.innerHTML = rows.map((row, index) => `
-        <div class="item ${direction}">
-          <div class="left">
-            <span class="rank ${direction}">${index + 1}</span>
-            <div>
-              <div class="industry">${row.industry}</div>
-              <div class="meta">${row.market || "업종"}</div>
-            </div>
+        <div class="rank-item ${direction}">
+          <span class="badge ${direction}">${index + 1}</span>
+
+          <div>
+            <div class="industry-name">${row.industry}</div>
+            <div class="industry-market">${row.market || "업종"}</div>
           </div>
-          <div class="change ${direction}">
-            ${signRate(row.changeRate)}
+
+          <div class="rate ${direction}">
+            ${formatRate(row.changeRate)}
           </div>
         </div>
       `).join("");
     }
 
+    function renderSummary(allRows) {
+      const upRows = allRows.filter(row => row.changeRate > 0);
+      const downRows = allRows.filter(row => row.changeRate < 0);
+
+      const average = allRows.length
+        ? allRows.reduce((sum, row) => sum + row.changeRate, 0) / allRows.length
+        : 0;
+
+      const highest = allRows.length
+        ? Math.max(...allRows.map(row => row.changeRate))
+        : 0;
+
+      const lowest = allRows.length
+        ? Math.min(...allRows.map(row => row.changeRate))
+        : 0;
+
+      const averageElement = document.getElementById("averageRate");
+
+      document.getElementById("upCount").textContent = `${upRows.length}개`;
+      document.getElementById("downCount").textContent = `${downRows.length}개`;
+      document.getElementById("spreadRate").textContent =
+        `${numberFormat.format(highest - lowest)}%`;
+
+      averageElement.textContent = formatRate(average);
+      averageElement.className =
+        `summary-value ${average >= 0 ? "up" : "down"}`;
+    }
+
     function renderChart(rows) {
-      const sorted = [...rows].sort((a, b) => b.changeRate - a.changeRate);
+      // 등락률 내림차순:
+      // 상승 업종이 먼저, 하락 업종이 나중.
+      const sorted = [...rows].sort(
+        (a, b) => b.changeRate - a.changeRate
+      );
 
       const trace = {
         type: "bar",
         orientation: "h",
         x: sorted.map(row => row.changeRate),
         y: sorted.map(row => row.industry),
+        customdata: sorted.map(row => row.market || "업종"),
         marker: {
           color: sorted.map(row =>
-            row.changeRate >= 0
-              ? "rgba(239,68,68,0.95)"
-              : "rgba(37,99,235,0.95)"
-          )
+            row.changeRate >= 0 ? "#ef4444" : "#2563eb"
+          ),
+          line: {
+            color: sorted.map(row =>
+              row.changeRate >= 0 ? "#dc2626" : "#1d4ed8"
+            ),
+            width: 0.5
+          }
         },
+        text: sorted.map(row => formatRate(row.changeRate)),
+        textposition: "outside",
+        cliponaxis: false,
         hovertemplate:
-          "%{y}<br>등락률 %{x:.2f}%<extra></extra>"
+          "<b>%{y}</b><br>" +
+          "시장: %{customdata}<br>" +
+          "등락률: %{x:.2f}%<extra></extra>"
       };
 
+      const maxAbs = Math.max(
+        1,
+        ...sorted.map(row => Math.abs(row.changeRate))
+      );
+
       const layout = {
-        margin: {l: 120, r: 18, t: 8, b: 34},
+        margin: {
+          l: 130,
+          r: 65,
+          t: 12,
+          b: 42
+        },
         paper_bgcolor: "#ffffff",
         plot_bgcolor: "#ffffff",
         font: {
           family:
             'Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-          color: "#334155",
+          color: "#475569",
           size: 11
         },
         xaxis: {
+          range: [-maxAbs * 1.18, maxAbs * 1.18],
           zeroline: true,
-          zerolinecolor: "#cfd8e3",
+          zerolinecolor: "#94a3b8",
+          zerolinewidth: 1.4,
           showgrid: true,
-          gridcolor: "#eef2f7",
-          ticksuffix: "%"
+          gridcolor: "#edf2f7",
+          ticksuffix: "%",
+          fixedrange: true
         },
         yaxis: {
           automargin: true,
           categoryorder: "array",
-          categoryarray: sorted.map(row => row.industry)
+          categoryarray: sorted.map(row => row.industry),
+          autorange: "reversed",
+          fixedrange: true
         },
-        showlegend: false
+        bargap: 0.28,
+        showlegend: false,
+        hoverlabel: {
+          bgcolor: "#111827",
+          bordercolor: "#111827",
+          font: {
+            color: "#ffffff"
+          }
+        }
       };
 
-      Plotly.newPlot("chart", [trace], layout, {
-        responsive: true,
-        displaylogo: false,
-        modeBarButtonsToRemove: [
-          "select2d",
-          "lasso2d",
-          "autoScale2d"
-        ]
-      });
+      Plotly.newPlot(
+        "chart",
+        [trace],
+        layout,
+        {
+          responsive: true,
+          displaylogo: false,
+          displayModeBar: false
+        }
+      );
     }
 
     async function loadData() {
@@ -315,23 +607,31 @@
 
         document.getElementById("marketDate").textContent =
           data.marketDate
-            ? `${data.marketDate} 기준 업종등락`
-            : "업종등락";
+            ? `기준일 ${data.marketDate}`
+            : "기준일 확인 불가";
 
         document.getElementById("updatedAt").textContent =
-          `마지막 갱신: ${data.updatedAt}`;
+          `마지막 갱신 ${data.updatedAt}`;
 
-        renderList("strongestList", data.strongestTop5, "up");
-        renderList("weakestList", data.weakestTop5, "down");
+        renderSummary(data.allRows || []);
+        renderList(
+          "strongestList",
+          data.strongestTop5 || [],
+          "up"
+        );
+        renderList(
+          "weakestList",
+          data.weakestTop5 || [],
+          "down"
+        );
         renderChart(data.chartRows || []);
 
       } catch (error) {
-        document.getElementById("strongestList").innerHTML =
-          `<div class="error">${error.message}</div>`;
-        document.getElementById("weakestList").innerHTML =
-          `<div class="error">${error.message}</div>`;
-        document.getElementById("chart").innerHTML =
-          `<div class="error">${error.message}</div>`;
+        document.querySelector(".wrap").innerHTML =
+          `<div class="error">
+            <strong>대시보드를 표시하지 못했습니다.</strong><br><br>
+            ${error.message}
+          </div>`;
       }
     }
 
