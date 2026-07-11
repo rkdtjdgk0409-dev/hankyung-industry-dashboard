@@ -112,7 +112,7 @@
 
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 9px;
       margin-bottom: 10px;
     }
@@ -478,28 +478,8 @@
       const upRows = allRows.filter(row => row.changeRate > 0);
       const downRows = allRows.filter(row => row.changeRate < 0);
 
-      const average = allRows.length
-        ? allRows.reduce((sum, row) => sum + row.changeRate, 0) / allRows.length
-        : 0;
-
-      const highest = allRows.length
-        ? Math.max(...allRows.map(row => row.changeRate))
-        : 0;
-
-      const lowest = allRows.length
-        ? Math.min(...allRows.map(row => row.changeRate))
-        : 0;
-
-      const averageElement = document.getElementById("averageRate");
-
       document.getElementById("upCount").textContent = `${upRows.length}개`;
       document.getElementById("downCount").textContent = `${downRows.length}개`;
-      document.getElementById("spreadRate").textContent =
-        `${numberFormat.format(highest - lowest)}%`;
-
-      averageElement.textContent = formatRate(average);
-      averageElement.className =
-        `summary-value ${average >= 0 ? "up" : "down"}`;
     }
 
     function renderChart(rows) {

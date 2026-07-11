@@ -1,15 +1,13 @@
-디자인 변경용 파일입니다.
+적용 방법
 
-1. GitHub의 hankyung-industry-dashboard 저장소를 엽니다.
+1. GitHub의 hankyung-industry-dashboard 저장소로 이동합니다.
 2. Code → Add file → Upload files를 누릅니다.
-3. 이 index.html을 업로드해 기존 파일을 교체합니다.
+3. 이 index.html을 업로드해 기존 index.html을 교체합니다.
 4. Commit changes를 누릅니다.
 5. Actions → 한경 업종등락 자동 갱신 → Run workflow를 실행합니다.
-6. build와 deploy가 성공하면 GitHub Pages를 Ctrl+F5로 새로고침합니다.
-7. 노션 페이지도 새로고침합니다.
+6. build와 deploy가 성공하면 GitHub Pages와 노션을 새로고침합니다.
 
-차트 정렬:
-- 등락률이 높은 업종부터 낮은 업종 순서
-- 상승 업종은 차트 위쪽
-- 하락 업종은 차트 아래쪽
-- 0% 기준선의 오른쪽은 상승, 왼쪽은 하락
+변경 내용
+- 전체 평균 등락률 카드 제거
+- 상승·하락 격차 카드 제거
+- 상승 업종 수와 하락 업종 수만 표시
