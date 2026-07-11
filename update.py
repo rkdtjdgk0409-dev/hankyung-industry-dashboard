@@ -8,41 +8,27 @@ from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
 from bs4 import BeautifulSoup
 from selenium import webdriver
-from selenium.common.exceptions import TimeoutException
+from selenium.common.exceptions import (
+    ElementClickInterceptedException,
+    StaleElementReferenceException,
+    TimeoutException,
+)
+from selenium.webdriver import ActionChains
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import WebDriverWait
 
 
 HANKYUNG_URL = "https://markets.hankyung.com/index-info/industry"
-NAVER_GROUP_URL = "https://finance.naver.com/sise/sise_group.naver"
-NAVER_GROUP_DETAIL_URL = (
-    "https://finance.naver.com/sise/sise_group_detail.naver"
-)
-
 OUTPUT_PATH = Path("data.json")
 KST = ZoneInfo("Asia/Seoul")
-
-SESSION = requests.Session()
-SESSION.headers.update(
-    {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/145.0.0.0 Safari/537.36"
-        ),
-        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Referer": "https://finance.naver.com/",
-    }
-)
 
 
 def clean_text(value: Any) -> str:
@@ -108,13 +94,28 @@ def find_column(
     return None
 
 
+def xpath_literal(value: str) -> str:
+    """문자열을 XPath 리터럴로 안전하게 변환합니다."""
+    if "'" not in value:
+        return f"'{value}'"
+
+    if '"' not in value:
+        return f'"{value}"'
+
+    parts = value.split("'")
+    return "concat(" + ", \"'\", ".join(
+        f"'{part}'"
+        for part in parts
+    ) + ")"
+
+
 def build_driver() -> webdriver.Chrome:
     options = Options()
     options.add_argument("--headless=new")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-gpu")
-    options.add_argument("--window-size=1920,3000")
+    options.add_argument("--window-size=1920,3200")
     options.add_argument("--lang=ko-KR")
     options.add_argument("--disable-blink-features=AutomationControlled")
     options.add_argument(
@@ -154,21 +155,13 @@ def wait_for_industry_data(driver: webdriver.Chrome) -> None:
     time.sleep(1)
 
 
-def fetch_hankyung_rendered_html() -> str:
-    driver = build_driver()
+def load_hankyung_page(
+    driver: webdriver.Chrome,
+) -> str:
+    driver.get(HANKYUNG_URL)
 
     try:
-        driver.get(HANKYUNG_URL)
         wait_for_industry_data(driver)
-        html = driver.page_source
-
-        if "업종명" not in html or "등락률" not in html:
-            raise RuntimeError(
-                "브라우저 화면에는 접속했지만 업종 표가 완성되지 않았습니다."
-            )
-
-        return html
-
     except TimeoutException as exc:
         body_preview = ""
 
@@ -185,8 +178,14 @@ def fetch_hankyung_rendered_html() -> str:
             f"화면 일부: {body_preview}"
         ) from exc
 
-    finally:
-        driver.quit()
+    html = driver.page_source
+
+    if "업종명" not in html or "등락률" not in html:
+        raise RuntimeError(
+            "브라우저 화면에는 접속했지만 업종 표가 완성되지 않았습니다."
+        )
+
+    return html
 
 
 def extract_market_date(html: str) -> str | None:
@@ -317,204 +316,117 @@ def parse_industry_tables(html: str) -> list[dict[str, Any]]:
     return rows
 
 
-def fetch_naver_industry_map() -> dict[str, dict[str, str]]:
-    response = SESSION.get(
-        NAVER_GROUP_URL,
-        params={"type": "upjong"},
-        timeout=30,
-    )
-    response.raise_for_status()
-    response.encoding = (
-        response.apparent_encoding
-        or response.encoding
-        or "euc-kr"
-    )
+def extract_code_from_text_or_href(
+    text: str,
+    href: str,
+) -> str:
+    for source in (href, text):
+        match = re.search(r"(?<!\d)(\d{6})(?!\d)", source)
 
-    soup = BeautifulSoup(response.text, "html.parser")
-    mapping: dict[str, dict[str, str]] = {}
+        if match:
+            return match.group(1)
 
-    for link in soup.select('a[href*="sise_group_detail.naver"]'):
-        name = clean_text(link.get_text(" ", strip=True))
-        href = link.get("href", "")
-
-        if not name or "type=upjong" not in href:
-            continue
-
-        match = re.search(r"[?&]no=(\d+)", href)
-
-        if not match:
-            continue
-
-        mapping[normalize_name(name)] = {
-            "name": name,
-            "no": match.group(1),
-            "url": urljoin(NAVER_GROUP_URL, href),
-        }
-
-    if not mapping:
-        raise RuntimeError(
-            "네이버 업종 목록에서 상세 페이지 주소를 찾지 못했습니다."
-        )
-
-    return mapping
+    return ""
 
 
-def find_matching_industry(
-    industry_name: str,
-    mapping: dict[str, dict[str, str]],
-) -> dict[str, str] | None:
-    normalized = normalize_name(industry_name)
-
-    if normalized in mapping:
-        return mapping[normalized]
-
-    # 괄호·공백·특수문자 차이를 제거한 뒤 포함 관계를 허용합니다.
-    candidates: list[tuple[int, dict[str, str]]] = []
-
-    for key, value in mapping.items():
-        if normalized in key or key in normalized:
-            score = abs(len(normalized) - len(key))
-            candidates.append((score, value))
-
-    if not candidates:
-        return None
-
-    candidates.sort(key=lambda item: item[0])
-    return candidates[0][1]
-
-
-def extract_stock_code(href: str) -> str:
-    match = re.search(r"[?&]code=(\d{6})", href)
-    return match.group(1) if match else ""
-
-
-def parse_naver_company_rows(
-    html: str,
+def parse_company_table_html(
+    table_html: str,
 ) -> list[dict[str, Any]]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(table_html, "html.parser")
+    table = soup.find("table")
+
+    if table is None:
+        return []
+
+    header_cells = [
+        normalize_column(cell.get_text(" ", strip=True))
+        for cell in table.select("thead th")
+    ]
+
+    if not header_cells:
+        header_row = table.find("tr")
+
+        if header_row:
+            header_cells = [
+                normalize_column(cell.get_text(" ", strip=True))
+                for cell in header_row.select("th, td")
+            ]
+
+    name_index = None
+    rate_index = None
+    price_index = None
+
+    for index, header in enumerate(header_cells):
+        if (
+            name_index is None
+            and ("종목명" in header or header == "종목")
+        ):
+            name_index = index
+
+        if rate_index is None and "등락률" in header:
+            rate_index = index
+
+        if (
+            price_index is None
+            and ("현재가" in header or "종가" in header)
+        ):
+            price_index = index
+
+    if name_index is None or rate_index is None:
+        return []
+
     companies: list[dict[str, Any]] = []
-    seen_codes: set[str] = set()
+    seen: set[tuple[str, str]] = set()
 
-    for row in soup.select("table.type_5 tr, table.type_2 tr"):
-        stock_link = row.select_one(
-            'a[href*="/item/main.naver?code="], '
-            'a[href*="item/main.naver?code="]'
-        )
+    for row in table.select("tbody tr, tr"):
+        cells = row.select("td")
 
-        if not stock_link:
+        if not cells:
             continue
 
-        code = extract_stock_code(stock_link.get("href", ""))
-        name = clean_text(stock_link.get_text(" ", strip=True))
-        cells = [
-            clean_text(cell.get_text(" ", strip=True))
-            for cell in row.select("td")
-        ]
-
-        if not code or not name or code in seen_codes:
+        if max(name_index, rate_index) >= len(cells):
             continue
 
-        # 네이버 업종 상세 표의 일반적 열:
-        # 종목명, 현재가, 전일비, 등락률, 거래량, ...
-        percent_candidates = [
-            parse_number(value)
-            for value in cells
-            if "%" in value
-        ]
-        percent_candidates = [
-            value
-            for value in percent_candidates
-            if value is not None and -100 <= value <= 100
-        ]
+        name_cell = cells[name_index]
+        name = clean_text(name_cell.get_text(" ", strip=True))
+        rate = parse_number(cells[rate_index].get_text(" ", strip=True))
 
-        if not percent_candidates:
+        if (
+            not name
+            or name.lower() == "nan"
+            or rate is None
+        ):
             continue
 
-        change_rate = percent_candidates[0]
+        link = name_cell.find("a")
+        href = link.get("href", "") if link else ""
+        row_text = clean_text(row.get_text(" ", strip=True))
+        code = extract_code_from_text_or_href(row_text, href)
 
-        numeric_cells = [
-            parse_number(value)
-            for value in cells
-        ]
-        numeric_cells = [
-            value
-            for value in numeric_cells
-            if value is not None
-        ]
+        current_price = None
 
-        current_price = numeric_cells[0] if numeric_cells else None
+        if (
+            price_index is not None
+            and price_index < len(cells)
+        ):
+            current_price = parse_number(
+                cells[price_index].get_text(" ", strip=True)
+            )
 
-        seen_codes.add(code)
+        key = (code, name)
+
+        if key in seen:
+            continue
+
+        seen.add(key)
         companies.append(
             {
                 "name": name,
                 "code": code,
                 "currentPrice": current_price,
-                "changeRate": round(float(change_rate), 2),
+                "changeRate": round(float(rate), 2),
             }
         )
-
-    if companies:
-        return sorted(
-            companies,
-            key=lambda item: item["changeRate"],
-            reverse=True,
-        )
-
-    # 표 클래스가 변경됐을 때 pandas 기반 예비 파싱
-    try:
-        tables = pd.read_html(StringIO(html))
-    except ValueError:
-        return []
-
-    for raw_table in tables:
-        table = raw_table.copy()
-        table.columns = [
-            flatten_column(column)
-            for column in table.columns
-        ]
-
-        columns = list(table.columns)
-        name_column = (
-            find_column(columns, ["종목명"])
-            or find_column(columns, ["종목"])
-        )
-        rate_column = find_column(columns, ["등락률"])
-        price_column = (
-            find_column(columns, ["현재가"])
-            or find_column(columns, ["종가"])
-        )
-
-        if not name_column or not rate_column:
-            continue
-
-        for _, table_row in table.iterrows():
-            name = clean_text(table_row.get(name_column))
-            rate = parse_number(table_row.get(rate_column))
-            price = (
-                parse_number(table_row.get(price_column))
-                if price_column
-                else None
-            )
-
-            if (
-                not name
-                or name.lower() == "nan"
-                or rate is None
-            ):
-                continue
-
-            companies.append(
-                {
-                    "name": name,
-                    "code": "",
-                    "currentPrice": price,
-                    "changeRate": round(rate, 2),
-                }
-            )
-
-        if companies:
-            break
 
     return sorted(
         companies,
@@ -523,49 +435,437 @@ def parse_naver_company_rows(
     )
 
 
-def fetch_industry_companies(
-    industry_name: str,
-    industry_map: dict[str, dict[str, str]],
-) -> dict[str, Any]:
-    matched = find_matching_industry(
-        industry_name,
-        industry_map,
+def parse_company_tables_from_html(
+    html: str,
+) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(html, "html.parser")
+    best: list[dict[str, Any]] = []
+
+    for table in soup.find_all("table"):
+        table_text = normalize_column(
+            table.get_text(" ", strip=True)
+        )
+
+        if (
+            "등락률" not in table_text
+            or (
+                "종목명" not in table_text
+                and "종목" not in table_text
+            )
+        ):
+            continue
+
+        companies = parse_company_table_html(str(table))
+
+        if len(companies) > len(best):
+            best = companies
+
+    return best
+
+
+def parse_visible_company_tables(
+    driver: webdriver.Chrome,
+) -> list[dict[str, Any]]:
+    best: list[dict[str, Any]] = []
+
+    for table in driver.find_elements(By.TAG_NAME, "table"):
+        try:
+            if not table.is_displayed():
+                continue
+
+            table_text = normalize_column(table.text)
+
+            if (
+                "등락률" not in table_text
+                or (
+                    "종목명" not in table_text
+                    and "종목" not in table_text
+                )
+            ):
+                continue
+
+            outer_html = table.get_attribute("outerHTML")
+            companies = parse_company_table_html(outer_html)
+
+            if len(companies) > len(best):
+                best = companies
+
+        except StaleElementReferenceException:
+            continue
+
+    return best
+
+
+def parse_company_rows_from_visible_links(
+    driver: webdriver.Chrome,
+) -> list[dict[str, Any]]:
+    """
+    상세 영역이 table이 아니라 div 기반으로 바뀐 경우를 위한 예비 파서입니다.
+    종목 링크와 같은 행에 있는 등락률을 읽습니다.
+    """
+    companies: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    links = driver.find_elements(
+        By.XPATH,
+        "//a[contains(@href, '/equities/') "
+        "or contains(@href, '/stock/') "
+        "or contains(@href, 'code=')]",
     )
 
-    if not matched:
+    for link in links:
+        try:
+            if not link.is_displayed():
+                continue
+
+            name = clean_text(link.text)
+
+            if not name:
+                continue
+
+            href = link.get_attribute("href") or ""
+            code = extract_code_from_text_or_href(name, href)
+
+            container = None
+
+            for xpath in (
+                "./ancestor::tr[1]",
+                "./ancestor::*[@role='row'][1]",
+                "./ancestor::li[1]",
+                "./ancestor::div[1]",
+            ):
+                try:
+                    candidate = link.find_element(By.XPATH, xpath)
+
+                    if candidate.is_displayed():
+                        container = candidate
+                        break
+                except Exception:
+                    continue
+
+            if container is None:
+                continue
+
+            row_text = clean_text(container.text)
+            percent_matches = re.findall(
+                r"[+-]?\d+(?:\.\d+)?\s*%",
+                row_text,
+            )
+
+            if not percent_matches:
+                continue
+
+            rate = parse_number(percent_matches[-1])
+
+            if rate is None:
+                continue
+
+            number_candidates = [
+                parse_number(value)
+                for value in re.findall(
+                    r"[+-]?\d[\d,]*(?:\.\d+)?%?",
+                    row_text,
+                )
+                if "%" not in value
+            ]
+            number_candidates = [
+                number
+                for number in number_candidates
+                if number is not None
+            ]
+
+            current_price = (
+                number_candidates[0]
+                if number_candidates
+                else None
+            )
+
+            key = (code, name)
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+            companies.append(
+                {
+                    "name": name,
+                    "code": code,
+                    "currentPrice": current_price,
+                    "changeRate": round(float(rate), 2),
+                }
+            )
+
+        except StaleElementReferenceException:
+            continue
+
+    return sorted(
+        companies,
+        key=lambda item: item["changeRate"],
+        reverse=True,
+    )
+
+
+def company_rows_visible(
+    driver: webdriver.Chrome,
+) -> list[dict[str, Any]]:
+    companies = parse_visible_company_tables(driver)
+
+    if companies:
+        return companies
+
+    return parse_company_rows_from_visible_links(driver)
+
+
+def candidate_click_targets(
+    driver: webdriver.Chrome,
+    industry: str,
+    market: str,
+) -> list[tuple[int, WebElement]]:
+    literal = xpath_literal(industry)
+    text_elements = driver.find_elements(
+        By.XPATH,
+        f"//*[normalize-space(.)={literal}]",
+    )
+
+    candidates: list[tuple[int, WebElement]] = []
+    used_ids: set[str] = set()
+
+    for element in text_elements:
+        try:
+            if not element.is_displayed():
+                continue
+
+            score = 0
+            target = element
+
+            tag_name = element.tag_name.lower()
+
+            if tag_name in {"a", "button"}:
+                score += 5
+            else:
+                for xpath in (
+                    "./ancestor::button[1]",
+                    "./ancestor::a[1]",
+                    "./ancestor::tr[1]",
+                    "./ancestor::*[@role='button'][1]",
+                ):
+                    try:
+                        ancestor = element.find_element(
+                            By.XPATH,
+                            xpath,
+                        )
+
+                        if ancestor.is_displayed():
+                            target = ancestor
+                            break
+                    except Exception:
+                        continue
+
+            try:
+                table = element.find_element(
+                    By.XPATH,
+                    "./ancestor::table[1]",
+                )
+                table_text = clean_text(table.text)
+
+                if market in table_text:
+                    score += 6
+            except Exception:
+                pass
+
+            target_text = clean_text(target.text)
+
+            if industry in target_text:
+                score += 3
+
+            if target.tag_name.lower() == "tr":
+                score += 2
+
+            unique_id = target.id
+
+            if unique_id in used_ids:
+                continue
+
+            used_ids.add(unique_id)
+            candidates.append((score, target))
+
+        except (
+            StaleElementReferenceException,
+            AttributeError,
+        ):
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates
+
+
+def click_target(
+    driver: webdriver.Chrome,
+    target: WebElement,
+) -> None:
+    driver.execute_script(
+        "arguments[0].scrollIntoView({block:'center'});",
+        target,
+    )
+    time.sleep(0.7)
+
+    try:
+        ActionChains(driver).move_to_element(target).pause(
+            0.4
+        ).click(target).perform()
+    except (
+        ElementClickInterceptedException,
+        StaleElementReferenceException,
+    ):
+        driver.execute_script("arguments[0].click();", target)
+
+
+def wait_for_company_detail(
+    driver: webdriver.Chrome,
+    before_handles: set[str],
+) -> list[dict[str, Any]]:
+    deadline = time.time() + 15
+
+    while time.time() < deadline:
+        current_handles = set(driver.window_handles)
+        new_handles = current_handles - before_handles
+
+        if new_handles:
+            driver.switch_to.window(next(iter(new_handles)))
+
+        companies = company_rows_visible(driver)
+
+        if companies:
+            return companies
+
+        time.sleep(0.8)
+
+    return []
+
+
+def close_detail_or_restore(
+    driver: webdriver.Chrome,
+    original_handle: str,
+) -> None:
+    if driver.current_window_handle != original_handle:
+        driver.close()
+        driver.switch_to.window(original_handle)
+        return
+
+    close_selectors = [
+        "button[aria-label*='닫기']",
+        "button[title*='닫기']",
+        "[role='dialog'] button",
+        ".modal button",
+        ".popup button",
+    ]
+
+    for selector in close_selectors:
+        for button in driver.find_elements(
+            By.CSS_SELECTOR,
+            selector,
+        ):
+            try:
+                if not button.is_displayed():
+                    continue
+
+                text = clean_text(button.text)
+                aria = clean_text(
+                    button.get_attribute("aria-label")
+                )
+
+                if (
+                    "닫기" in text
+                    or "닫기" in aria
+                    or text in {"×", "X", "x"}
+                ):
+                    driver.execute_script(
+                        "arguments[0].click();",
+                        button,
+                    )
+                    time.sleep(1)
+                    return
+            except Exception:
+                continue
+
+    driver.get(HANKYUNG_URL)
+    wait_for_industry_data(driver)
+
+
+def scrape_hankyung_industry_detail(
+    driver: webdriver.Chrome,
+    industry: str,
+    market: str,
+) -> dict[str, Any]:
+    original_handle = driver.current_window_handle
+    before_handles = set(driver.window_handles)
+    candidates = candidate_click_targets(
+        driver,
+        industry,
+        market,
+    )
+
+    if not candidates:
         return {
-            "sourceIndustryName": None,
-            "sourceUrl": None,
+            "sourceIndustryName": industry,
+            "sourceUrl": HANKYUNG_URL,
             "companies": [],
-            "error": "같은 이름의 업종을 상세 데이터에서 찾지 못했습니다.",
+            "error": "한국경제 화면에서 클릭할 업종 행을 찾지 못했습니다.",
         }
 
-    response = SESSION.get(
-        NAVER_GROUP_DETAIL_URL,
-        params={
-            "type": "upjong",
-            "no": matched["no"],
-        },
-        timeout=30,
-    )
-    response.raise_for_status()
-    response.encoding = (
-        response.apparent_encoding
-        or response.encoding
-        or "euc-kr"
-    )
+    last_error = ""
 
-    companies = parse_naver_company_rows(response.text)
+    for _, target in candidates[:5]:
+        try:
+            click_target(driver, target)
+            companies = wait_for_company_detail(
+                driver,
+                before_handles,
+            )
+
+            if companies:
+                source_url = driver.current_url
+
+                close_detail_or_restore(
+                    driver,
+                    original_handle,
+                )
+
+                return {
+                    "sourceIndustryName": industry,
+                    "sourceUrl": source_url,
+                    "companies": companies,
+                    "error": None,
+                }
+
+            last_error = (
+                "업종을 클릭했지만 기업 상세 표가 나타나지 않았습니다."
+            )
+
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+
+        try:
+            close_detail_or_restore(
+                driver,
+                original_handle,
+            )
+        except Exception:
+            driver.get(HANKYUNG_URL)
+            wait_for_industry_data(driver)
+
+        before_handles = set(driver.window_handles)
+        candidates = candidate_click_targets(
+            driver,
+            industry,
+            market,
+        )
 
     return {
-        "sourceIndustryName": matched["name"],
-        "sourceUrl": response.url,
-        "companies": companies,
-        "error": (
-            None
-            if companies
-            else "업종 상세 페이지에서 기업 목록을 읽지 못했습니다."
-        ),
+        "sourceIndustryName": industry,
+        "sourceUrl": HANKYUNG_URL,
+        "companies": [],
+        "error": last_error or "기업 상세 데이터를 읽지 못했습니다.",
     }
 
 
@@ -574,94 +874,98 @@ def make_detail_key(market: str, industry: str) -> str:
 
 
 def build_payload() -> dict[str, Any]:
-    html = fetch_hankyung_rendered_html()
-    market_date = extract_market_date(html)
-    rows = parse_industry_tables(html)
+    driver = build_driver()
 
-    strongest = sorted(
-        rows,
-        key=lambda item: item["changeRate"],
-        reverse=True,
-    )[:5]
+    try:
+        html = load_hankyung_page(driver)
+        market_date = extract_market_date(html)
+        rows = parse_industry_tables(html)
 
-    weakest = sorted(
-        rows,
-        key=lambda item: item["changeRate"],
-    )[:5]
+        strongest = sorted(
+            rows,
+            key=lambda item: item["changeRate"],
+            reverse=True,
+        )[:5]
 
-    chart_rows = sorted(
-        strongest + weakest,
-        key=lambda item: item["changeRate"],
-        reverse=True,
-    )
+        weakest = sorted(
+            rows,
+            key=lambda item: item["changeRate"],
+        )[:5]
 
-    industry_map = fetch_naver_industry_map()
-    detail_rows = []
-    seen_detail_names: set[str] = set()
+        chart_rows = sorted(
+            strongest + weakest,
+            key=lambda item: item["changeRate"],
+            reverse=True,
+        )
 
-    for row in chart_rows:
-        normalized = normalize_name(row["industry"])
+        detail_rows: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
 
-        if normalized in seen_detail_names:
-            continue
+        for row in chart_rows:
+            key = (row["market"], row["industry"])
 
-        seen_detail_names.add(normalized)
-        detail_rows.append(row)
+            if key in seen:
+                continue
 
-    industry_details: dict[str, dict[str, Any]] = {}
+            seen.add(key)
+            detail_rows.append(row)
 
-    for row in detail_rows:
-        industry = row["industry"]
-        market = row["market"]
+        industry_details: dict[str, dict[str, Any]] = {}
 
-        try:
-            detail = fetch_industry_companies(
-                industry,
-                industry_map,
+        for index, row in enumerate(detail_rows, start=1):
+            market = row["market"]
+            industry = row["industry"]
+
+            print(
+                f"[{index}/{len(detail_rows)}] "
+                f"한국경제 상세 수집: {market} {industry}"
             )
-        except Exception as exc:
-            detail = {
-                "sourceIndustryName": None,
-                "sourceUrl": None,
-                "companies": [],
-                "error": f"{type(exc).__name__}: {exc}",
-            }
 
-        detail["industry"] = industry
-        detail["market"] = market
-        detail["industryChangeRate"] = row["changeRate"]
-        detail["companyCount"] = len(detail["companies"])
+            detail = scrape_hankyung_industry_detail(
+                driver,
+                industry,
+                market,
+            )
 
-        industry_details[
-            make_detail_key(market, industry)
-        ] = detail
+            detail["industry"] = industry
+            detail["market"] = market
+            detail["industryChangeRate"] = row["changeRate"]
+            detail["companyCount"] = len(
+                detail["companies"]
+            )
 
-        # 시장명이 달라도 같은 업종명을 클릭할 수 있도록 이름 키도 저장합니다.
-        industry_details.setdefault(
-            f"name::{normalize_name(industry)}",
-            detail,
-        )
+            industry_details[
+                make_detail_key(market, industry)
+            ] = detail
 
-        print(
-            f"상세: {market} {industry} - "
-            f"{len(detail['companies'])}개 기업"
-        )
+            industry_details.setdefault(
+                f"name::{normalize_name(industry)}",
+                detail,
+            )
 
-    return {
-        "sourceName": "한국경제 업종등락",
-        "sourceUrl": HANKYUNG_URL,
-        "detailSourceName": "네이버 금융 업종별 시세",
-        "detailSourceUrl": NAVER_GROUP_URL,
-        "marketDate": market_date,
-        "updatedAt": datetime.now(KST).strftime(
-            "%Y-%m-%d %H:%M:%S KST"
-        ),
-        "strongestTop5": strongest,
-        "weakestTop5": weakest,
-        "chartRows": chart_rows,
-        "allRows": rows,
-        "industryDetails": industry_details,
-    }
+            print(
+                f"완료: {market} {industry} - "
+                f"{detail['companyCount']}개 기업"
+            )
+
+        return {
+            "sourceName": "한국경제 업종등락",
+            "sourceUrl": HANKYUNG_URL,
+            "detailSourceName": "한국경제 업종 구성 기업",
+            "detailSourceUrl": HANKYUNG_URL,
+            "marketDate": market_date,
+            "updatedAt": datetime.now(KST).strftime(
+                "%Y-%m-%d %H:%M:%S KST"
+            ),
+            "strongestTop5": strongest,
+            "weakestTop5": weakest,
+            "chartRows": chart_rows,
+            "allRows": rows,
+            "industryDetails": industry_details,
+        }
+
+    finally:
+        driver.quit()
 
 
 def main() -> None:
@@ -678,20 +982,15 @@ def main() -> None:
 
     print(f"전체 업종 수: {len(payload['allRows'])}")
     print(
-        "강한 업종 TOP 5:",
-        [
-            f"{row['market']} {row['industry']} "
-            f"{row['changeRate']:+.2f}%"
-            for row in payload["strongestTop5"]
-        ],
-    )
-    print(
-        "약한 업종 WORST 5:",
-        [
-            f"{row['market']} {row['industry']} "
-            f"{row['changeRate']:+.2f}%"
-            for row in payload["weakestTop5"]
-        ],
+        "상세 데이터가 있는 업종:",
+        sum(
+            1
+            for key, detail in payload[
+                "industryDetails"
+            ].items()
+            if not key.startswith("name::")
+            and detail.get("companyCount", 0) > 0
+        ),
     )
     print("data.json 생성 완료")
 
