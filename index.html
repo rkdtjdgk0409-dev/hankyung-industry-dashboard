@@ -990,14 +990,9 @@
         (a, b) => b.changeRate - a.changeRate
       );
 
-      let chartRows = sorted;
-
-      if (sorted.length > 30) {
-        chartRows = [
-          ...sorted.slice(0, 15),
-          ...sorted.slice(-15)
-        ];
-      }
+      // 한국경제 상세 화면에 표시된 모든 구성 기업을
+      // 누락 없이 차트에 표시합니다.
+      const chartRows = sorted;
 
       const maxAbs = Math.max(
         1,
@@ -1026,7 +1021,7 @@
 
       const dynamicHeight = Math.max(
         360,
-        Math.min(760, chartRows.length * 25 + 95)
+        chartRows.length * 27 + 105
       );
 
       document.getElementById("companyChart").style.height =
