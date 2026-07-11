@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>업종별 등락 대시보드</title>
+  <script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --card: #ffffff;
+      --line: #e8edf5;
+      --text: #0f172a;
+      --muted: #6b7280;
+      --up: #ef4444;
+      --up-soft: #fff1f2;
+      --down: #2563eb;
+      --down-soft: #eff6ff;
+      --shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family:
+        Pretendard,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    }
+
+    .wrap {
+      width: min(1120px, calc(100% - 16px));
+      margin: 10px auto;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .section {
+      padding: 14px;
+    }
+
+    .section h2 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      line-height: 1.3;
+    }
+
+    .items {
+      display: grid;
+      gap: 10px;
+    }
+
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: 14px;
+    }
+
+    .item.up {
+      background: var(--up-soft);
+    }
+
+    .item.down {
+      background: var(--down-soft);
+    }
+
+    .left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .rank {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .rank.up {
+      background: var(--up);
+    }
+
+    .rank.down {
+      background: var(--down);
+    }
+
+    .industry {
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .change {
+      flex: 0 0 auto;
+      font-size: 14px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .change.up {
+      color: var(--up);
+    }
+
+    .change.down {
+      color: var(--down);
+    }
+
+    .chart-card {
+      padding: 14px;
+    }
+
+    .chart-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    #chart {
+      width: 100%;
+      height: 390px;
+    }
+
+    .empty, .error {
+      padding: 22px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .error {
+      color: #991b1b;
+    }
+
+    @media (max-width: 760px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      #chart {
+        height: 460px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="topbar">
+      <div id="marketDate">업종 데이터 불러오는 중...</div>
+      <div id="updatedAt">-</div>
+    </div>
+
+    <section class="grid">
+      <div class="card section">
+        <h2>📈 강한 업종 TOP 5</h2>
+        <div id="strongestList" class="items"></div>
+      </div>
+
+      <div class="card section">
+        <h2>📉 약한 업종 WORST 5</h2>
+        <div id="weakestList" class="items"></div>
+      </div>
+    </section>
+
+    <section class="card chart-card">
+      <h2 class="chart-title">📊 업종별 등락률 차트</h2>
+      <div id="chart"></div>
+    </section>
+  </main>
+
+  <script>
+    const numberFormat = new Intl.NumberFormat("ko-KR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+    function signRate(rate) {
+      return `${rate > 0 ? "+" : ""}${numberFormat.format(rate)}%`;
+    }
+
+    function renderList(targetId, rows, direction) {
+      const target = document.getElementById(targetId);
+
+      if (!rows || rows.length === 0) {
+        target.innerHTML = `<div class="empty">표시할 데이터가 없습니다.</div>`;
+        return;
+      }
+
+      target.innerHTML = rows.map((row, index) => `
+        <div class="item ${direction}">
+          <div class="left">
+            <span class="rank ${direction}">${index + 1}</span>
+            <div>
+              <div class="industry">${row.industry}</div>
+              <div class="meta">${row.market || "업종"}</div>
+            </div>
+          </div>
+          <div class="change ${direction}">
+            ${signRate(row.changeRate)}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderChart(rows) {
+      const sorted = [...rows].sort((a, b) => b.changeRate - a.changeRate);
+
+      const trace = {
+        type: "bar",
+        orientation: "h",
+        x: sorted.map(row => row.changeRate),
+        y: sorted.map(row => row.industry),
+        marker: {
+          color: sorted.map(row =>
+            row.changeRate >= 0
+              ? "rgba(239,68,68,0.95)"
+              : "rgba(37,99,235,0.95)"
+          )
+        },
+        hovertemplate:
+          "%{y}<br>등락률 %{x:.2f}%<extra></extra>"
+      };
+
+      const layout = {
+        margin: {l: 120, r: 18, t: 8, b: 34},
+        paper_bgcolor: "#ffffff",
+        plot_bgcolor: "#ffffff",
+        font: {
+          family:
+            'Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+          color: "#334155",
+          size: 11
+        },
+        xaxis: {
+          zeroline: true,
+          zerolinecolor: "#cfd8e3",
+          showgrid: true,
+          gridcolor: "#eef2f7",
+          ticksuffix: "%"
+        },
+        yaxis: {
+          automargin: true,
+          categoryorder: "array",
+          categoryarray: sorted.map(row => row.industry)
+        },
+        showlegend: false
+      };
+
+      Plotly.newPlot("chart", [trace], layout, {
+        responsive: true,
+        displaylogo: false,
+        modeBarButtonsToRemove: [
+          "select2d",
+          "lasso2d",
+          "autoScale2d"
+        ]
+      });
+    }
+
+    async function loadData() {
+      try {
+        const response = await fetch(`data.json?t=${Date.now()}`);
+
+        if (!response.ok) {
+          throw new Error("data.json을 불러오지 못했습니다.");
+        }
+
+        const data = await response.json();
+
+        document.getElementById("marketDate").textContent =
+          data.marketDate
+            ? `${data.marketDate} 기준 업종등락`
+            : "업종등락";
+
+        document.getElementById("updatedAt").textContent =
+          `마지막 갱신: ${data.updatedAt}`;
+
+        renderList("strongestList", data.strongestTop5, "up");
+        renderList("weakestList", data.weakestTop5, "down");
+        renderChart(data.chartRows || []);
+
+      } catch (error) {
+        document.getElementById("strongestList").innerHTML =
+          `<div class="error">${error.message}</div>`;
+        document.getElementById("weakestList").innerHTML =
+          `<div class="error">${error.message}</div>`;
+        document.getElementById("chart").innerHTML =
+          `<div class="error">${error.message}</div>`;
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
